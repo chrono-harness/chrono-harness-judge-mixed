@@ -13,9 +13,9 @@ use vstd::string::StringExecFns;
 
 #[cfg(verus_keep_ghost)]
 use super::{
-    ArrayForm, ObjectCursor, RowIdentity, Step, array_form, children, indices, matches_child,
-    matching_predecessors, object_members, processed, requires_row_identity, retirement_rows,
-    row_identity, row_keys, selection_identity, step,
+    ArrayForm, ObjectCursor, RowIdentity, Step, accepts_object, array_form, children, folded,
+    indices, matches_child, matching_predecessors, object_members, processed,
+    requires_row_identity, retirement_rows, row_identity, row_keys, selection_identity, step,
 };
 #[cfg(not(verus_keep_ghost))]
 use crate::verified_classification::{
@@ -131,12 +131,70 @@ pub enum Normalized<'a, T, V> {
     Scalar((&'static str, &'a V)),
 }
 
+/// A normalization trace records the precise map update after each member
+/// succeeds. The next entry is absent from the trace when its visitor fails.
+pub open spec fn normalized_members<'a, V, T, E,
+    O: Fn(&'a String, &'a V) -> Result<T, E>>(
+    members: Seq<(&'a String, &'a V)>,
+    visit: O,
+    states: Seq<BTreeMap<&'a String, T>>,
+    count: int,
+) -> bool {
+    &&& states.len() == count + 1
+    &&& states[0]@ == Map::<&'a String, T>::empty()
+    &&& forall|j: int| 1 <= j <= count ==> {
+        let i = j - 1;
+        let next = (#[trigger] states[j])@;
+        let key = members[i].0;
+        let value = next[key];
+        next == states[i]@.insert(key, value)
+            && visit.ensures((key, members[i].1), Ok::<T, E>(value))
+    }
+}
+
+proof fn prove_normalized_members<'a, V, T, E, O, F>(
+    members: Seq<(&'a String, &'a V)>,
+    count: int,
+    update: F,
+    visit: O,
+    states: Seq<BTreeMap<&'a String, T>>,
+)
+    where
+        O: Fn(&'a String, &'a V) -> Result<T, E> + Copy,
+        F: Fn(&'a String, &'a V, BTreeMap<&'a String, T>) -> Result<BTreeMap<&'a String, T>, E>,
+    requires
+        folded(members, count, None, update, states),
+        states[0]@ == Map::<&'a String, T>::empty(),
+        forall|key: &'a String, child: &'a V, prev: BTreeMap<&'a String, T>, next: BTreeMap<&'a String, T>|
+            #[trigger] update.ensures((key, child, prev), Ok::<BTreeMap<&'a String, T>, E>(next))
+                ==> exists|value: T| #[trigger] visit.ensures((key, child), Ok::<T, E>(value))
+                    && next@ == prev@.insert(key, value),
+    ensures normalized_members(members, visit, states, count),
+{
+    assert forall|j: int| 1 <= j <= count implies {
+        let i = j - 1;
+        let next = (#[trigger] states[j])@;
+        let key = members[i].0;
+        let value = next[key];
+        next == states[i]@.insert(key, value)
+            && visit.ensures((key, members[i].1), Ok::<T, E>(value))
+    } by {
+        let i = j - 1;
+        assert(accepts_object(None, members[i].0));
+        assert(update.ensures((members[i].0, members[i].1, states[i]),
+            Ok::<BTreeMap<&'a String, T>, E>(states[i + 1])));
+        let value = choose|value: T| #[trigger] visit.ensures((members[i].0, members[i].1),
+            Ok::<T, E>(value)) && states[i + 1]@ == states[i]@.insert(members[i].0, value);
+        assert(states[i + 1]@[members[i].0] == value);
+    }
+}
+
 pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
     node: Node<'a, C, V>, object_child: O, array_child: A, row_ids: R,
 ) -> (out: Result<Normalized<'a, T, V>, E>)
     where
         C: ObjectCursor<'a, V>,
-        O: Fn(&'a String, &'a V) -> Result<T, E>,
+        O: Fn(&'a String, &'a V) -> Result<T, E> + Copy,
         A: Fn(usize, &'a V) -> Result<T, E> + Copy,
         R: FnOnce(&'a [V]) -> Result<Option<Vec<String>>, E>,
     requires
@@ -148,8 +206,19 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
         forall|rows: &'a [V], keys: Vec<String>| row_ids.ensures((rows,), Ok(Some(keys)))
             ==> keys.len() == rows.len() && keys@.no_duplicates(),
     ensures match node {
-        Node::Object(_) => out.is_err() || (out matches Ok(Normalized::Object((tag, _)))
-            && tag@ == "object"@),
+        Node::Object(members) => match out {
+            Ok(Normalized::Object((tag, entries))) => tag@ == "object"@
+                && (exists|states: Seq<BTreeMap<&'a String, T>>|
+                    #[trigger] normalized_members(members.remaining(), object_child, states,
+                        members.remaining().len() as int)
+                        && states.last()@ == entries@),
+            Err(error) => exists|i: int, states: Seq<BTreeMap<&'a String, T>>|
+                0 <= i < members.remaining().len()
+                && #[trigger] normalized_members(members.remaining(), object_child, states, i)
+                && object_child.ensures((members.remaining()[i].0, members.remaining()[i].1),
+                    Err::<T, E>(error)),
+            _ => false,
+        },
         Node::Array(rows) => match out {
             Ok(Normalized::Array(ArrayForm::Array((tag, items)))) =>
                 tag@ == "array"@ && row_ids.ensures((rows,), Ok(None))
@@ -174,12 +243,47 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
 {
     match node {
         Node::Object(members) => {
-            let mapped = object_members(members, None, BTreeMap::new(),
-                |key: &'a String, child: &'a V, mut entries: BTreeMap<&'a String, T>| {
-                    entries.insert(key, object_child(key, child)?);
-                    Ok::<_, E>(entries)
-                })?;
-            Ok(Normalized::Object(("object", mapped)))
+            let ghost source = members.remaining();
+            let ghost model = object_child;
+            let initial = BTreeMap::new();
+            let ghost empty = initial;
+            let insert = |key: &'a String, child: &'a V, mut entries: BTreeMap<&'a String, T>|
+                -> (result: Result<BTreeMap<&'a String, T>, E>)
+                ensures match result {
+                    Ok(next) => exists|value: T| #[trigger] model.ensures((key, child), Ok::<T, E>(value))
+                        && next@ == entries@.insert(key, value),
+                    Err(error) => model.ensures((key, child), Err::<T, E>(error)),
+                },
+            {
+                let value = object_child(key, child)?;
+                entries.insert(key, value);
+                Ok(entries)
+            };
+            let ghost update = insert;
+            match object_members(members, None, initial, insert) {
+                Ok(entries) => {
+                    proof {
+                        let count = source.len() as int;
+                        let states = choose|states: Seq<BTreeMap<&'a String, T>>|
+                            #[trigger] folded(source, count, None, update, states)
+                            && states[0] == empty && states.last() == entries;
+                        prove_normalized_members(source, count, update, model, states);
+                    }
+                    Ok(Normalized::Object(("object", entries)))
+                }
+                Err(error) => {
+                    proof {
+                        let (i, states) = choose|i: int, states: Seq<BTreeMap<&'a String, T>>|
+                            0 <= i < source.len()
+                            && #[trigger] folded(source, i, None, update, states) && states[0] == empty
+                            && update.ensures((source[i].0, source[i].1, states.last()),
+                                Err::<BTreeMap<&'a String, T>, E>(error));
+                        prove_normalized_members(source, i, update, model, states);
+                        assert(model.ensures((source[i].0, source[i].1), Err::<T, E>(error)));
+                    }
+                    Err(error)
+                }
+            }
         }
         Node::Array(rows) => {
             let ghost model = array_child;
@@ -215,6 +319,66 @@ pub open spec fn normalized_children<'a, V, A: Fn(usize, &'a V) -> Result<T, E> 
         ==> visit.ensures((i, &rows@[i as int]), Ok(#[trigger] values[i as int]))
 }
 
+pub open spec fn selected_member<'a, V, S, E,
+    F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>>(
+    key: &'a String, value: &'a V, depth: usize, before: S, after: Result<S, E>, child: F,
+) -> bool {
+    exists|component: &str, id: String| #[trigger]
+        child.ensures((value, depth, component, id, before), after)
+        && component@ == key@ && id@ == "key:"@ + key@
+}
+
+pub open spec fn selected_members<'a, V, S, E,
+    F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>>(
+    items: Seq<(&'a String, &'a V)>, count: int, token: &str,
+    depth: usize, states: Seq<S>, child: F,
+) -> bool {
+    &&& 0 <= count <= items.len()
+    &&& states.len() == count + 1
+    &&& forall|j: int| 1 <= j <= count ==> {
+        let i = j - 1;
+        let next = #[trigger] states[j];
+        if accepts_object(Some(token), items[i].0) {
+            selected_member(items[i].0, items[i].1, depth, states[i], Ok::<S, E>(next), child)
+        } else {
+            next == states[i]
+        }
+    }
+}
+
+proof fn prove_selected_members<'a, V, S, E, F, G>(
+    items: Seq<(&'a String, &'a V)>, count: int, token: &str, depth: usize,
+    states: Seq<S>, child: F, step: G,
+)
+    where
+        F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>,
+        G: Fn(&'a String, &'a V, S) -> Result<S, E>,
+    requires
+        folded(items, count, Some(token), step, states),
+        forall|key: &'a String, value: &'a V, before: S, after: Result<S, E>|
+            #[trigger] step.ensures((key, value, before), after)
+                ==> selected_member(key, value, depth, before, after, child),
+    ensures selected_members(items, count, token, depth, states, child),
+{
+    assert forall|j: int| 1 <= j <= count implies {
+        let i = j - 1;
+        let next = #[trigger] states[j];
+        if accepts_object(Some(token), items[i].0) {
+            selected_member(items[i].0, items[i].1, depth, states[i], Ok::<S, E>(next), child)
+        } else {
+            next == states[i]
+        }
+    } by {
+        let i = j - 1;
+        assert(states[i + 1] == states[j]);
+        if accepts_object(Some(token), items[i].0) {
+            assert(step.ensures((items[i].0, items[i].1, states[i]), Ok::<S, E>(states[i + 1])));
+        } else {
+            assert(states[i + 1] == states[i]);
+        }
+    }
+}
+
 pub fn select_node<'a, V: 'a, C, S, E, L, R, N, F>(
     node: Node<'a, C, V>, parts: &[String], depth: usize, initial: S,
     leaf: L, row_ids: R, index_name: N, child: F,
@@ -224,7 +388,7 @@ pub fn select_node<'a, V: 'a, C, S, E, L, R, N, F>(
         L: FnOnce(S) -> Result<S, E>,
         R: FnOnce(&'a [V]) -> Result<Option<Vec<String>>, E>,
         N: Fn(usize) -> String,
-        F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>,
+        F: Fn(&'a V, usize, &str, String, S) -> Result<S, E> + Copy,
     requires
         depth <= parts.len(),
         leaf.requires((initial,)),
@@ -238,6 +402,23 @@ pub fn select_node<'a, V: 'a, C, S, E, L, R, N, F>(
         depth == parts.len() ==> leaf.ensures((initial,), out),
         depth < parts.len() && node is Scalar ==> out == Ok::<S, E>(initial),
         match node {
+            Node::Object(members) => depth < parts.len() ==> {
+                let token = &parts@[depth as int];
+                let next_depth = (depth + 1) as usize;
+                let items = members.remaining();
+                match out {
+                    Ok(end) => exists|states: Seq<S>, component: &str|
+                        #[trigger] selected_members(items, items.len() as int, component,
+                            next_depth, states, child)
+                        && component@ == token@ && states[0] == initial && states.last() == end,
+                    Err(error) => exists|i: int, states: Seq<S>, component: &str|
+                        0 <= i < items.len() && component@ == token@
+                        && #[trigger] selected_members(items, i, component, next_depth, states, child)
+                        && states[0] == initial && accepts_object(Some(component), items[i].0)
+                        && selected_member(items[i].0, items[i].1, next_depth,
+                            states.last(), Err::<S, E>(error), child),
+                }
+            },
             Node::Array(rows) => depth < parts.len() ==>
                 (out matches Err(error) && row_ids.ensures((rows,), Err::<Option<Vec<String>>, E>(error)))
                 || exists|keys: Option<Vec<String>>| #[trigger] row_ids.ensures((rows,), Ok(keys)),
@@ -249,11 +430,58 @@ pub fn select_node<'a, V: 'a, C, S, E, L, R, N, F>(
         Step::Child(token, next_depth) => (token, next_depth),
     };
     match node {
-        Node::Object(members) => object_members(members, Some(token), initial,
-            |key: &'a String, value: &'a V, state: S| {
+        Node::Object(members) => {
+            let ghost source = members.remaining();
+            let ghost model = child;
+            assert(next_depth == (depth + 1) as usize);
+            let select = |key: &'a String, value: &'a V, state: S| -> (result: Result<S, E>)
+                ensures selected_member(key, value, next_depth, state, result, model),
+            {
                 let component = key.as_str();
-                child(value, next_depth, component, selection_identity(true, component, None), state)
-            }),
+                let identity = selection_identity(true, component, None);
+                let result = child(value, next_depth, component, identity, state);
+                assert(selected_member(key, value, next_depth, state, result, model));
+                result
+            };
+            let ghost visit = select;
+            match object_members(members, Some(token), initial, select) {
+                Ok(end) => {
+                    proof {
+                        let count = source.len() as int;
+                        let states = choose|states: Seq<S>|
+                            #[trigger] folded(source, count, Some(token), visit, states)
+                            && states[0] == initial && states.last() == end;
+                        prove_selected_members(source, count, token, next_depth, states, model, visit);
+                        assert(exists|states: Seq<S>, component: &str|
+                            #[trigger] selected_members(source, count, component, next_depth, states, model)
+                            && component@ == parts@[depth as int]@ && states[0] == initial && states.last() == end) by {
+                            assert(selected_members(source, count, token, next_depth, states, model));
+                        }
+                    }
+                    Ok(end)
+                }
+                Err(error) => {
+                    proof {
+                        let (i, states) = choose|i: int, states: Seq<S>| 0 <= i < source.len()
+                            && #[trigger] folded(source, i, Some(token), visit, states)
+                            && states[0] == initial && accepts_object(Some(token), source[i].0)
+                            && visit.ensures((source[i].0, source[i].1, states.last()), Err::<S, E>(error));
+                        prove_selected_members(source, i, token, next_depth, states, model, visit);
+                        assert(selected_member(source[i].0, source[i].1, next_depth,
+                            states.last(), Err::<S, E>(error), model));
+                        assert(exists|j: int, trace: Seq<S>, component: &str|
+                            0 <= j < source.len() && component@ == parts@[depth as int]@
+                            && #[trigger] selected_members(source, j, component, next_depth, trace, model)
+                            && trace[0] == initial && accepts_object(Some(component), source[j].0)
+                            && selected_member(source[j].0, source[j].1, next_depth,
+                                trace.last(), Err::<S, E>(error), model)) by {
+                            assert(selected_members(source, i, token, next_depth, states, model));
+                        }
+                    }
+                    Err(error)
+                }
+            }
+        },
         Node::Array(rows) => {
             let keys = row_ids(rows)?;
             indices(rows.len(), initial, |i: usize, state: S| -> Result<S, E>

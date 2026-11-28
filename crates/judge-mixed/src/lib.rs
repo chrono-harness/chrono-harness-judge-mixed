@@ -72,36 +72,28 @@ fn classify_endpoints<'a>(
     let patterns: Vec<_> = a.patterns(b).into_iter().collect();
     let accumulated = verified_classification::classified_paths(delta.len(), |i| {
         let d = &delta[i];
-        let old = a.surfaces.get(&d.path);
-        let new = b.surfaces.get(&d.path);
-        let Some(surfaces) =
-            verified_classification::endpoints(old.map(String::as_str), new.map(String::as_str))
-        else {
-            return Err(format!(
-                "E_SURFACE_REFERENCE: no registration for {}",
-                d.path
-            ));
-        };
-        let (old_doc, new_doc) = policy::document_pair(before, after, &d.path);
-        let fields = policy::fields_for_path(
+        use classification::PathFailure;
+        classification::classify_path(
+            a,
+            b,
+            d,
+            before,
+            after,
             &patterns,
-            &d.path,
-            old_doc,
-            new_doc,
-            a.workflow == d.path,
-            b.workflow == d.path,
-            policy::documents_available(
-                d.old_blob.is_some(),
-                old_doc.is_some(),
-                d.new_blob.is_some(),
-                new_doc.is_some(),
-            ),
             |previous, current, pointer, on, left, right| {
                 semantic::changes(previous, current, pointer, on, left, right)
+                    .map_err(PathFailure::Semantic)
             },
-            |path| format!("E_SEMANTIC_INPUT: missing named document {path}"),
-        )?;
-        Ok(policy::surface_row(&d.path, old, new, surfaces, fields))
+        )
+        .map_err(|failure| match failure {
+            PathFailure::Unregistered => {
+                format!("E_SURFACE_REFERENCE: no registration for {}", d.path)
+            }
+            PathFailure::MissingDocument => {
+                format!("E_SEMANTIC_INPUT: missing named document {}", d.path)
+            }
+            PathFailure::Semantic(error) => error,
+        })
     })?;
     let (rule_paths, changes) = accumulated.rules.into_iter().unzip();
     let (product_paths, product_changes) = accumulated.products.into_iter().unzip();
