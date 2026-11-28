@@ -140,6 +140,82 @@ fn one_rule_receives_the_old_and_new_documents_and_preserves_the_other_path<T>(
     } }
 }
 
+#[cfg(verus_keep_ghost)]
+fn path_admission_uses_the_corresponding_endpoint_and_preserves_failure_order()
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
+{
+    use policy::classification::{Endpoint, PathFailure, classify_path};
+    use std::collections::BTreeMap;
+
+    let base = Endpoint {
+        workflow: String::from_str("w"),
+        surfaces: BTreeMap::new(),
+        semantic_fields: Vec::new(),
+    };
+    let mut candidate = Endpoint {
+        workflow: String::from_str("other"),
+        surfaces: BTreeMap::new(),
+        semantic_fields: Vec::new(),
+    };
+    let delta = policy::Delta {
+        kind: String::from_str("M"),
+        path: String::from_str("w"),
+        old_blob: Some(String::from_str("old")),
+        new_blob: Some(String::from_str("new")),
+        old_mode: None,
+        new_mode: None,
+    };
+    let patterns = [(String::from_str("w"), String::from_str("/v"), String::from_str("any"))];
+    let mut before: BTreeMap<String, u8> = BTreeMap::new();
+    let mut after: BTreeMap<String, u8> = BTreeMap::new();
+    let visit = |a: Option<&u8>, b: Option<&u8>, _ptr: &String, _mode: &String, old: bool, new: bool|
+        -> (out: Result<Vec<u8>, PathFailure<u8>>)
+        ensures out == if (a matches Some(x) && *x == 4) && (b matches Some(y) && *y == 9) && old && !new {
+            Err::<Vec<u8>, PathFailure<u8>>(PathFailure::Semantic(7))
+        } else {
+            Err::<Vec<u8>, PathFailure<u8>>(PathFailure::Semantic(1))
+        },
+    {
+        if matches!(a, Some(x) if *x == 4) && matches!(b, Some(y) if *y == 9) && old && !new {
+            Err(PathFailure::Semantic(7))
+        } else {
+            Err(PathFailure::Semantic(1))
+        }
+    };
+    let unregistered = classify_path(&base, &candidate, &delta, &before, &after, &patterns, visit);
+    expect(matches!(unregistered, Err(PathFailure::Unregistered)));
+
+    candidate.surfaces.insert(String::from_str("w"), String::from_str("product"));
+    let missing = classify_path(&base, &candidate, &delta, &before, &after, &patterns, visit);
+    proof {
+        reveal_strlit("w");
+        reveal_strlit("other");
+        assert("w"@.len() != "other"@.len());
+        if let Err(PathFailure::Semantic(e)) = missing {
+            assert(false);
+        }
+        if let Ok(row) = missing {
+            assert(row.product.is_some());
+        }
+    }
+    // With both documents present, the original semantic failure is returned by
+    // the same input path. Its distinct value exposes a swap of docs or flags.
+    before.insert(String::from_str("w"), 4);
+    after.insert(String::from_str("w"), 9);
+    let semantic = classify_path(&base, &candidate, &delta, &before, &after, &patterns, visit);
+    proof {
+        if let Err(PathFailure::Semantic(e)) = semantic {
+            let a = policy::classification::entry(&before, &delta.path);
+            let b = policy::classification::entry(&after, &delta.path);
+            let i = choose|i: int| 0 <= i < patterns.len() && patterns@[i].0@ == delta.path@
+                && #[trigger] visit.ensures((a, b, &patterns@[i].1, &patterns@[i].2, true, false),
+                    Err::<Vec<u8>, PathFailure<u8>>(PathFailure::Semantic(e)));
+            assert(i == 0 && e == 7);
+        }
+    }
+    expect(!matches!(semantic, Err(PathFailure::Semantic(1))));
+}
+
 #[cfg_attr(not(verus_keep_ghost),test)]
 fn typed_classification_and_report_keep_every_distinct_source_field() {
     let path=String::from_str("p");let old=String::from_str("old");let new=String::from_str("new");
@@ -261,6 +337,97 @@ fn whole_array_normalization_keeps_the_nested_first_error()
 }
 
 #[cfg_attr(not(verus_keep_ghost),test)]
+fn normalizing_object_members_preserves_the_recursed_results_and_first_error()
+    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp::<&String>(),
+{
+    use policy::ObjectCursor;
+    use semantic::{Node, Normalized, normalize_node};
+    let a = String::from_str("a");
+    let b = String::from_str("b");
+    let first = 2u8;
+    let second = 5u8;
+    let members = [(&a, &first), (&b, &second)];
+    let cursor = PairCursor { items: &members, at: 0 };
+    let ghost source = cursor.remaining();
+    let object = |_key: &String, v: &u8| -> (out: Result<u8, u8>)
+        requires *v <= 245,
+        ensures out == Ok::<u8, u8>((*v + 10) as u8)
+    { Ok(*v + 10) };
+    let adapted = |_key: &String, v: &u8| -> (out: Result<u8, u8>)
+        ensures if *v <= 245 { out == Ok::<u8, u8>((*v + 10) as u8) } else { out == Err::<u8, u8>(8) },
+    {
+        if *v <= 245 { object(_key, v) } else { Err(8) }
+    };
+    let array = |_i: usize, _v: &u8| -> Result<u8, u8> { Err(99) };
+    let ids = |_v: &[u8]| -> (out: Result<Option<Vec<String>>, u8>)
+        ensures out == Ok::<Option<Vec<String>>, u8>(None),
+    { Ok(None) };
+    let normal = normalize_node(Node::Object(cursor), adapted, array, ids);
+    proof {
+        assert(source =~= members@);
+        if let Ok(Normalized::Object((_, entries))) = &normal {
+            let states = choose|states: Seq<std::collections::BTreeMap<&String, u8>>|
+                #[trigger] semantic::normalized_members(source, adapted, states, 2)
+                    && states.last()@ == entries@;
+            assert(semantic::normalized_members(source, adapted, states, 2));
+            assert(source[0] == (&a, &first) && source[1] == (&b, &second));
+            assert(states.len() == 3);
+            assert(states[1]@ == states[0]@.insert(&a, states[1]@[&a]));
+            assert(states[2]@ == states[1]@.insert(&b, states[2]@[&b]));
+            assert(adapted.ensures((&a, &first), Ok::<u8, u8>(states[1]@[&a])));
+            assert(adapted.ensures((&b, &second), Ok::<u8, u8>(states[2]@[&b])));
+            assert(states[1]@[&a] == 12 && states[2]@[&b] == 15);
+            reveal_strlit("a");
+            reveal_strlit("b");
+            assert("a"@[0] == 'a' && "b"@[0] == 'b' && a != b);
+            assert(states.last() == states[2]);
+            assert(entries@ == states[2]@ && entries@[&a] == 12 && entries@[&b] == 15);
+        } else if let Err(error) = normal {
+            let (i, _states) = choose|i: int, states: Seq<std::collections::BTreeMap<&String, u8>>|
+                0 <= i < source.len() && #[trigger] semantic::normalized_members(source, adapted, states, i)
+                    && adapted.ensures((source[i].0, source[i].1), Err::<u8, u8>(error));
+            assert(i == 0 || i == 1);
+            assert(false);
+        }
+    }
+    if let Ok(Normalized::Object((_, entries))) = normal {
+        expect(matches!(entries.get(&&a), Some(value) if *value == 12));
+        expect(matches!(entries.get(&&b), Some(value) if *value == 15));
+    } else {
+        expect(false);
+    }
+
+    let cursor = PairCursor { items: &members, at: 0 };
+    let ghost source = cursor.remaining();
+    let fail = |_key: &String, v: &u8| -> (out: Result<u8, u8>)
+        ensures out == Err::<u8, u8>(*v),
+    { Err(*v) };
+    let failed = normalize_node(Node::Object(cursor), fail, array, ids);
+    proof {
+        if let Err(error) = failed {
+            let (i, states) = choose|i: int, states: Seq<std::collections::BTreeMap<&String, u8>>|
+                0 <= i < source.len() && #[trigger] semantic::normalized_members(source, fail, states, i)
+                    && fail.ensures((source[i].0, source[i].1), Err::<u8, u8>(error));
+            assert(source =~= members@);
+            if i > 0 {
+                assert(fail.ensures((source[0].0, source[0].1),
+                    Ok::<u8, u8>(states[1]@[source[0].0])));
+                assert(false);
+            }
+            assert(error == 2);
+        } else if let Ok(Normalized::Object((_, entries))) = &failed {
+            let states = choose|states: Seq<std::collections::BTreeMap<&String, u8>>|
+                #[trigger] semantic::normalized_members(source, fail, states, 2)
+                    && states.last()@ == entries@;
+            assert(fail.ensures((source[0].0, source[0].1),
+                Ok::<u8, u8>(states[1]@[source[0].0])));
+            assert(false);
+        }
+    }
+    expect(matches!(failed, Err(2)));
+}
+
+#[cfg_attr(not(verus_keep_ghost),test)]
 fn arrays_compare_in_order_and_objects_compare_exact_keys() {
     use semantic::{Node, equal_nodes};
     let a = [1u8, 2u8];
@@ -323,30 +490,76 @@ fn literal_and_wildcard_array_steps_pass_the_same_physical_index_and_stable_iden
 }
 
 #[cfg_attr(not(verus_keep_ghost),test)]
-fn literal_object_members_skip_non_matches_and_keep_the_recursive_result() {
+fn literal_object_members_skip_non_matches_and_keep_the_recursive_result()
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
+{
     use policy::ObjectCursor;
-    let a=String::from_str("a");let b=String::from_str("b");let x=1u8;let y=2u8;
-    let entries=[(&a,&x),(&b,&y)];
-    let visit=|_k:&String,v:&u8,_s:u8| -> (r:Result<u8,u8>) ensures r==Ok::<u8,u8>(*v), {Ok(*v)};
-    let cursor=PairCursor{items:&entries,at:0};
-    let ghost source=cursor.remaining();
-    let chosen=policy::object_members(cursor,Some("a"),0u8,visit);
+    let a = String::from_str("a");
+    let b = String::from_str("b");
+    let x = 1u8;
+    let y = 2u8;
+    let entries = [(&a, &x), (&b, &y)];
+    let parts = [String::from_str("a")];
+    let cursor = PairCursor { items: &entries, at: 0 };
+    let ghost source = cursor.remaining();
+    let leaf = |state: u8| -> Result<u8, u8> { Ok(state) };
+    let row_ids = |_rows: &[u8]| -> (out: Result<Option<Vec<String>>, u8>)
+        ensures out == Ok::<Option<Vec<String>>, u8>(None),
+    { Ok(None) };
+    let index = |_i: usize| -> String { String::from_str("0") };
+    let update = |v: &u8, depth: usize, component: &str, id: String, _state: u8|
+        -> (out: Result<u8, u8>)
+        ensures out == if depth == 1 && component@ == "a"@ && id@ == "key:a"@ {
+            Ok::<u8,u8>(*v)
+        } else { Err::<u8,u8>(17) },
+    {
+        if depth == 1 && <&str>::exec_eq(component, "a") && <&str>::exec_eq(id.as_str(), "key:a") {
+            Ok(*v)
+        } else {
+            Err(17)
+        }
+    };
+    let result = semantic::select_node(
+        semantic::Node::Object(cursor), &parts, 0, 0, leaf, row_ids, index, update,
+    );
     proof {
-        reveal_strlit("a");reveal_strlit("b");reveal_strlit("*");
-        assert("a"@[0]=='a' && "b"@[0]=='b' && "*"@[0]=='*');
-        assert(source.len()==2);
-        assert(source[0]==entries@[0] && source[1]==entries@[1]);
-        if let Ok(result)=chosen {
-            let trace=choose|states:Seq<u8>| #[trigger] policy::folded(source,2,Some("a"),visit,states)
-                && states[0]==0 && states.last()==result;
-            assert(policy::folded(source,2,Some("a"),visit,trace));
-            assert(policy::accepts_object(Some("a"),source[0].0));
-            assert(!policy::accepts_object(Some("a"),source[1].0));
-            assert(visit.ensures((source[0].0,source[0].1,trace[0]),Ok::<u8,u8>(trace[1])));
-            assert(trace[2]==trace[1]);
+        reveal_strlit("a");
+        reveal_strlit("b");
+        reveal_strlit("*");
+        reveal_strlit("key:");
+        reveal_strlit("key:a");
+        assert("a"@[0] == 'a' && "b"@[0] == 'b' && "*"@[0] == '*');
+        assert("key:"@ + "a"@ =~= "key:a"@);
+        assert(source =~= entries@);
+        if let Ok(value) = result {
+            let (states, token) = choose|states: Seq<u8>, token: &str|
+                #[trigger] semantic::selected_members(source, 2, token, 1, states, update)
+                    && token@ == "a"@ && states[0] == 0 && states.last() == value;
+            assert(policy::accepts_object(Some(token), source[0].0));
+            assert(!policy::accepts_object(Some(token), source[1].0));
+            assert(semantic::selected_member(source[0].0, source[0].1, 1, states[0],
+                Ok::<u8,u8>(states[1]), update));
+            let (key, id) = choose|key: &str, id: String|
+                #[trigger] update.ensures((source[0].1, 1, key, id, states[0]), Ok::<u8,u8>(states[1]))
+                    && key@ == source[0].0@ && id@ == "key:"@ + source[0].0@;
+            assert(key@ == "a"@ && id@ == "key:a"@);
+            assert(states[1] == 1 && states[2] == states[1]);
+        } else if let Err(error) = result {
+            let (i, states, token) = choose|i: int, states: Seq<u8>, token: &str|
+                0 <= i < 2 && token@ == "a"@
+                && #[trigger] semantic::selected_members(source, i, token, 1, states, update)
+                && states[0] == 0 && policy::accepts_object(Some(token), source[i].0)
+                && semantic::selected_member(source[i].0, source[i].1, 1,
+                    states.last(), Err::<u8,u8>(error), update);
+            assert(i == 0);
+            let (key, id) = choose|key: &str, id: String|
+                #[trigger] update.ensures((source[i].1, 1, key, id, states.last()), Err::<u8,u8>(error))
+                    && key@ == source[i].0@ && id@ == "key:"@ + source[i].0@;
+            assert(key@ == "a"@ && id@ == "key:a"@);
+            assert(false);
         }
     }
-    expect(matches!(chosen,Ok(1)));
+    expect(matches!(result, Ok(1)));
 }
 
 #[cfg(verus_keep_ghost)]
@@ -833,4 +1046,33 @@ fn costs_require_both_endpoint_maps_and_the_first_missing_side_in_delta_order() 
     }
 }
 
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn classify_query_reports_an_unregistered_path_before_its_missing_document() {
+    use chrono_judge_mixed::classify_query;
+    use serde_json::json;
+
+    let side = json!({
+        "workflow": "workflow.json",
+        "surfaces": {},
+        "semantic_fields": [{"path": "settings.json", "pointers": ["/rule"], "on": "add-modify-delete"}]
+    });
+    let mut request = json!({
+        "base": side, "candidate": side,
+        "delta": [{"kind": "M", "path": "settings.json", "old_blob": "old", "new_blob": "new"}],
+        "before": {}, "after": {}
+    });
+    let classify =
+        |value: &serde_json::Value| classify_query(serde_json::to_vec(value).unwrap().as_slice());
+    assert_eq!(
+        classify(&request).unwrap_err(),
+        "E_SURFACE_REFERENCE: no registration for settings.json"
+    );
+    request["candidate"]["surfaces"]["settings.json"] = json!("product");
+    assert_eq!(
+        classify(&request).unwrap_err(),
+        "E_SEMANTIC_INPUT: missing named document settings.json"
+    );
 }
