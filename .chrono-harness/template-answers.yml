@@ -1,4 +1,4 @@
-_commit: v0.1.48
+_commit: v0.1.54
 _src_path: gh:chrono-harness/chrono-harness-copier
 dev_branch: dev
 features:
@@ -37,3 +37,4 @@ dependabot_updates:
 - {"package-ecosystem": "cargo", "schedule": {"interval": "daily"}, "groups": {"cargo": {"patterns": ["*"], "exclude-patterns": ["vstd", "verus_*"]}, "verus": {"patterns": ["vstd", "verus_*"]}}, "directories": ["/crates/judge-mixed", "/crates/judge-mixed-tests"]}
 strict_host_adapters: {"verus_macro_crate": "vstd"}
 roadmap_actions_lock: true
+host_release_artifact: {"version": "0.1.12", "linux_sha256": "06f52284ad8b12a71d2402f9b844863af1a10f123b6373f6373b064487da7ab4", "macos_sha256": "148ca8ee0ba4bfb688799aae65b73a9bdd36ac3c0e03d47cade37fc1da48089e"}
