@@ -53,6 +53,11 @@ pub fn installed_pattern(is_version: bool) -> (pattern: &'static str)
     if is_version { "^[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$" } else { "^sha256:[a-f0-9]{64}$" }
 }
 
+/// Bind the native check to this host's registered proof compilation.
+pub fn native_check_script() -> &'static str {
+    include_str!("../../check.sh")
+}
+
 pub fn installed_config() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
 }
@@ -62,9 +67,9 @@ pub fn deployed_tool_installer() -> (source: &'static str) {
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "463052d115cab6d117f83b7546ee3c9481f42ab210c4347833668f84eb6d1941"@),
+    ensures accepted == (digest@ == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e"@),
 {
-    *digest == "463052d115cab6d117f83b7546ee3c9481f42ab210c4347833668f84eb6d1941".to_string()
+    *digest == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e".to_string()
 }
 
 /// Both deployed files are inputs to this proof compilation and its native test.
@@ -84,9 +89,9 @@ pub fn roadmap_repository(checkout: bool, owner_id: u64, repo_id: u64) -> (accep
 }
 /// The native caller hashes the actual UTF-8 bytes embedded above.
 pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
-    ensures accepted == (script@ == "5824ea576bd25a792c76e976dc2dcec1c7eb684f6a3a9de9919220a546b61cf9"@ && workflow@ == "74b938fb7c8a42f4e8b7661d8eff3181afcf3765d7020a330d48d721b6209920"@),
+    ensures accepted == (script@ == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a"@ && workflow@ == "4e843d7eacf0187eaca53e01abfbff4927d2890aa524678cd5d193ad732fcf74"@),
 {
-    *script == "5824ea576bd25a792c76e976dc2dcec1c7eb684f6a3a9de9919220a546b61cf9".to_string() && *workflow == "74b938fb7c8a42f4e8b7661d8eff3181afcf3765d7020a330d48d721b6209920".to_string()
+    *script == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a".to_string() && *workflow == "4e843d7eacf0187eaca53e01abfbff4927d2890aa524678cd5d193ad732fcf74".to_string()
 }
 }
 
@@ -94,6 +99,16 @@ pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
 mod native {
     use super::*;
     use serde_yaml::Value;
+
+    #[test]
+    fn native_check_selects_the_cargo_library_before_checking_its_sources() {
+        let script = native_check_script();
+        let selector = r#"chrono-host-bootstrap select-native-cargo-library "$(pwd -P)/$product" "$scratch/build.jsonl""#;
+        let source_check = r#"chrono-host-bootstrap check-compiler-sources native "$stem""#;
+        let selection = script.find(selector).expect("registered Cargo selector");
+        let verification = script.find(source_check).expect("registered source check");
+        assert!(selection < verification);
+    }
 
     #[test]
     fn deployed_tool_installer_matches_the_selected_template() {
