@@ -1226,7 +1226,7 @@ fn add_patterns(out:&mut BTreeSet<Pattern>,rules:&[Rule])
 
 pub fn patterns(before:&[Rule],after:&[Rule]) -> (out:BTreeSet<Pattern>)
     requires vstd::laws_cmp::obeys_cmp::<Pattern>(),
-    ensures forall|p:Pattern| #[trigger] final(out)@.contains(p) == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
+    ensures forall|p:Pattern| #[trigger] out@.contains(p) == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
 {
     let mut set=BTreeSet::new();add_patterns(&mut set,before);add_patterns(&mut set,after);set
 }
