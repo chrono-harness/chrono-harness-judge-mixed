@@ -177,7 +177,7 @@ pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerErro
             assert(component_views(parts@) =~= component_views(prior).push(current@));
             return Ok(parts);
         };
-        proof { consumed += 1; assert(chars.remaining() =~= pointer@.skip(consumed)); }
+        proof { consumed = consumed + 1; assert(chars.remaining() =~= pointer@.skip(consumed)); }
         if escaped {
             let decoded = match c {
                 '0' => '~',
@@ -229,7 +229,7 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
         decreases parent@.len() - consumed,
     {
         let Some(c) = parents.next() else { assert(out@ =~= parent@); break; };
-        proof { consumed += 1; assert(parents.remaining() =~= parent@.skip(consumed)); }
+        proof { consumed = consumed + 1; assert(parents.remaining() =~= parent@.skip(consumed)); }
         out.push(c);
         assert(out@ =~= parent@.take(consumed));
     }
@@ -243,7 +243,7 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
         decreases key@.len() - consumed,
     {
         let Some(c) = chars.next() else { return out; };
-        proof { consumed += 1; assert(chars.remaining() =~= key@.skip(consumed)); }
+        proof { consumed = consumed + 1; assert(chars.remaining() =~= key@.skip(consumed)); }
         match c {
             '~' => { out.push('~'); out.push('0'); }
             '/' => { out.push('~'); out.push('1'); }
@@ -645,7 +645,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
                 break
             }
         };
-        proof { consumed += 1; assert(values.remaining().unref() =~= sequence.skip(consumed)); }
+        proof { consumed = consumed + 1; assert(values.remaining().unref() =~= sequence.skip(consumed)); }
         if !admits_surface(value.as_str()) {
             assert(sequence[previous] == *value);
             assert(sequence.contains(*value));
@@ -997,7 +997,7 @@ fn add_keys<'a,K:Ord,V>(out:&mut BTreeSet<&'a K>,source:&'a BTreeMap<K,V>)
             }
             break;
         }};
-        proof { consumed += 1; assert(iter.remaining().unref() =~= declared.skip(consumed)); }
+        proof { consumed = consumed + 1; assert(iter.remaining().unref() =~= declared.skip(consumed)); }
         out.insert(key);
         assert forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k) ||
                 exists|i:int| 0<=i<consumed && #[trigger] declared[i]==*k) by {
