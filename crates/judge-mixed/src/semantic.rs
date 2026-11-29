@@ -12,9 +12,10 @@ use vstd::string::StringExecFns;
 
 #[cfg(verus_keep_ghost)]
 use super::{
-    ArrayForm, ObjectCursor, RowIdentity, Step, accepts_object, array_form, children, folded,
-    indices, matches_child, matching_predecessors, object_members, processed,
-    requires_row_identity, retirement_rows, row_identity, row_keys, selection_identity, step,
+    ArrayForm, ObjectCursor, RowIdentity, Step, accepts_object, array_form, children,
+    cmp_eq_agrees_with_eq_spec, folded, indices, key_views, keyed_entries, keyed_insert,
+    matches_child, matching_predecessors, object_members, processed, requires_row_identity,
+    retirement_rows, row_identity, row_keys, selection_identity, step,
 };
 #[cfg(not(verus_keep_ghost))]
 use crate::verified_classification::{
@@ -23,6 +24,8 @@ use crate::verified_classification::{
     selection_identity, step,
 };
 use std::collections::BTreeMap;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::btree::btree_map_inv;
 
 verus! {
 /// Keep missing, present non-string, and actual text distinct at the JSON row boundary.
@@ -88,7 +91,7 @@ pub fn row_ids_from<'a, V, E, F, R, I, D>(
         forall|error: &'static str| invalid.requires((error,)),
         forall|key: &String| duplicate.requires((key,)),
     ensures
-        out matches Ok(Some(keys)) ==> keys.len() == rows.len() && keys@.no_duplicates(),
+        out matches Ok(Some(keys)) ==> keys.len() == rows.len() && key_views(keys@).no_duplicates(),
         out matches Ok(None) ==> forall|i: int| 0 <= i < rows.len()
             ==> lookup.ensures((&rows@[i], "id"), None) && lookup.ensures((&rows@[i], "path"), None),
 {
@@ -140,13 +143,13 @@ pub open spec fn normalized_members<'a, V, T, E,
     count: int,
 ) -> bool {
     &&& states.len() == count + 1
-    &&& states[0]@ == Map::<&'a String, T>::empty()
+    &&& keyed_entries(states[0]@) == Map::<Seq<char>, T>::empty()
     &&& forall|j: int| 1 <= j <= count ==> {
         let i = j - 1;
-        let next = (#[trigger] states[j])@;
+        let next = keyed_entries((#[trigger] states[j])@);
         let key = members[i].0;
-        let value = next[key];
-        next == states[i]@.insert(key, value)
+        let value = next[key@];
+        next == keyed_entries(states[i]@).insert(key@, value)
             && visit.ensures((key, members[i].1), Ok::<T, E>(value))
     }
 }
@@ -167,15 +170,18 @@ proof fn prove_normalized_members<'a, V, T, E, O, F>(
         forall|key: &'a String, child: &'a V, prev: BTreeMap<&'a String, T>, next: BTreeMap<&'a String, T>|
             #[trigger] update.ensures((key, child, prev), Ok::<BTreeMap<&'a String, T>, E>(next))
                 ==> exists|value: T| #[trigger] visit.ensures((key, child), Ok::<T, E>(value))
-                    && next@ == prev@.insert(key, value),
+                    && keyed_entries(next@) == keyed_entries(prev@).insert(key@, value),
     ensures normalized_members(members, visit, states, count),
 {
+    assert(keyed_entries(states[0]@) =~= Map::<Seq<char>, T>::empty()) by {
+        broadcast use Set::lemma_map_contains;
+    }
     assert forall|j: int| 1 <= j <= count implies {
         let i = j - 1;
-        let next = (#[trigger] states[j])@;
+        let next = keyed_entries((#[trigger] states[j])@);
         let key = members[i].0;
-        let value = next[key];
-        next == states[i]@.insert(key, value)
+        let value = next[key@];
+        next == keyed_entries(states[i]@).insert(key@, value)
             && visit.ensures((key, members[i].1), Ok::<T, E>(value))
     } by {
         let i = j - 1;
@@ -183,8 +189,8 @@ proof fn prove_normalized_members<'a, V, T, E, O, F>(
         assert(update.ensures((members[i].0, members[i].1, states[i]),
             Ok::<BTreeMap<&'a String, T>, E>(states[i + 1])));
         let value = choose|value: T| #[trigger] visit.ensures((members[i].0, members[i].1),
-            Ok::<T, E>(value)) && states[i + 1]@ == states[i]@.insert(members[i].0, value);
-        assert(states[i + 1]@[members[i].0] == value);
+            Ok::<T, E>(value)) && keyed_entries(states[i + 1]@) == keyed_entries(states[i]@).insert(members[i].0@, value);
+        assert(keyed_entries(states[i + 1]@)[members[i].0@] == value);
     }
 }
 
@@ -198,19 +204,18 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
         R: FnOnce(&'a [V]) -> Result<Option<Vec<String>>, E>,
     requires
         vstd::laws_cmp::obeys_cmp::<String>(),
-        vstd::laws_cmp::obeys_cmp::<&String>(),
         forall|key: &'a String, v: &'a V| object_child.requires((key, v)),
         forall|i: usize, v: &'a V| array_child.requires((i, v)),
         forall|rows: &'a [V]| row_ids.requires((rows,)),
         forall|rows: &'a [V], keys: Vec<String>| row_ids.ensures((rows,), Ok(Some(keys)))
-            ==> keys.len() == rows.len() && keys@.no_duplicates(),
+            ==> keys.len() == rows.len() && key_views(keys@).no_duplicates(),
     ensures match node {
         Node::Object(members) => match out {
-            Ok(Normalized::Object((tag, entries))) => tag@ == "object"@
+            Ok(Normalized::Object((tag, entries))) => tag@ == "object"@ && btree_map_inv(&entries)
                 && (exists|states: Seq<BTreeMap<&'a String, T>>|
                     #[trigger] normalized_members(members.remaining(), object_child, states,
                         members.remaining().len() as int)
-                        && states.last()@ == entries@),
+                        && keyed_entries(states.last()@) == keyed_entries(entries@)),
             Err(error) => exists|i: int, states: Seq<BTreeMap<&'a String, T>>|
                 0 <= i < members.remaining().len()
                 && #[trigger] normalized_members(members.remaining(), object_child, states, i)
@@ -227,8 +232,8 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
                     #![trigger row_ids.ensures((rows,), Ok(Some(keys))), normalized_children(rows, array_child, values, rows.len() as int)]
                     row_ids.ensures((rows,), Ok(Some(keys)))
                         && normalized_children(rows, array_child, values, rows.len() as int)
-                        && items@.dom() == keys@.to_set()
-                        && (forall|i: int| 0 <= i < keys.len() ==> items@[keys@[i]] == #[trigger] values[i])),
+                        && keyed_entries(items@).dom() == key_views(keys@).to_set()
+                        && (forall|i: int| 0 <= i < keys.len() ==> keyed_entries(items@)[keys@[i]@] == #[trigger] values[i])),
             Err(error) => (exists|i: usize, prefix: Seq<T>| i < rows.len()
                 && #[trigger] normalized_children(rows, array_child, prefix, i as int)
                 && array_child.ensures((i, &rows@[i as int]), Err(error)))
@@ -242,24 +247,30 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
 {
     match node {
         Node::Object(members) => {
+            proof { cmp_eq_agrees_with_eq_spec::<&String>(); }
             let ghost source = members.remaining();
             let ghost model = object_child;
             let initial = BTreeMap::new();
             let ghost empty = initial;
             let insert = |key: &'a String, child: &'a V, mut entries: BTreeMap<&'a String, T>|
                 -> (result: Result<BTreeMap<&'a String, T>, E>)
+                requires btree_map_inv(&entries),
                 ensures match result {
-                    Ok(next) => exists|value: T| #[trigger] model.ensures((key, child), Ok::<T, E>(value))
-                        && next@ == entries@.insert(key, value),
+                    Ok(next) => btree_map_inv(&next) && (exists|value: T|
+                        #[trigger] model.ensures((key, child), Ok::<T, E>(value))
+                        && keyed_entries(next@) == keyed_entries(entries@).insert(key@, value)),
                     Err(error) => model.ensures((key, child), Err::<T, E>(error)),
                 },
             {
                 let value = object_child(key, child)?;
-                entries.insert(key, value);
+                let ghost before = entries;
+                let _replaced = entries.insert(key, value);
+                proof { keyed_insert(&before, &entries, key, value, _replaced); }
                 Ok(entries)
             };
             let ghost update = insert;
-            match object_members(members, None, initial, insert) {
+            match object_members(members, None, initial, insert,
+                Ghost(|map: BTreeMap<&'a String, T>| btree_map_inv(&map))) {
                 Ok(entries) => {
                     proof {
                         let count = source.len() as int;
@@ -305,6 +316,7 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
                 }
             };
             let keys = row_ids(rows)?;
+            proof { cmp_eq_agrees_with_eq_spec::<String>(); }
             Ok(Normalized::Array(array_form(keys, values)))
         }
         Node::Scalar(value) => Ok(Normalized::Scalar(("scalar", value))),
@@ -443,7 +455,7 @@ pub fn select_node<'a, V: 'a, C, S, E, L, R, N, F>(
                 result
             };
             let ghost visit = select;
-            match object_members(members, Some(token), initial, select) {
+            match object_members(members, Some(token), initial, select, Ghost(|_state: S| true)) {
                 Ok(end) => {
                     proof {
                         let count = source.len() as int;

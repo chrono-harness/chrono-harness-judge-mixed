@@ -24,7 +24,9 @@ pub fn plan_delta<E,D>(
     schema:Option<&str>, decode:D,
 ) -> (out:Result<Vec<Delta>,PlanFailure<E>>)
     where D:FnOnce()->Result<Vec<Delta>,E>,
-    requires vstd::laws_cmp::obeys_cmp::<String>(), decode.requires(()),
+    requires vstd::std_specs::btree::btree_map_wf(base_surface),
+        vstd::std_specs::btree::btree_map_wf(candidate_surface),
+        vstd::laws_cmp::obeys_cmp::<String>(), decode.requires(()),
     ensures ({
         let bs=valid_surfaces(base_surface@); let bm=valid_modes(base_rules@);
         let cs=valid_surfaces(candidate_surface@); let cm=valid_modes(candidate_rules@);
