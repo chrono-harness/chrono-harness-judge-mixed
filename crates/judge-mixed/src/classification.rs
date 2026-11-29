@@ -21,7 +21,7 @@ verus! {
 /// Both consumers report the first invalid endpoint in baseline, candidate order.
 pub fn validate_endpoints(base: &BTreeMap<String, String>, base_rules: &[Rule],
     candidate: &BTreeMap<String, String>, candidate_rules: &[Rule]) -> (out: Result<(), &'static str>)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::std_specs::btree::btree_map_wf(base), vstd::std_specs::btree::btree_map_wf(candidate), vstd::laws_cmp::obeys_cmp::<String>(),
     ensures
         out.is_ok() == (valid_surfaces(base@) && valid_modes(base_rules@)
             && valid_surfaces(candidate@) && valid_modes(candidate_rules@)),
@@ -70,6 +70,8 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
 ) -> (out: Result<ClassifiedPath<'a, RuleChange<'a, T>, PathSurfaces<'a>>, PathFailure<E>>)
     where F: Fn(Option<&'d V>, Option<&'d V>, &String, &String, bool, bool) -> Result<Vec<T>, PathFailure<E>>,
     requires
+        vstd::std_specs::btree::btree_map_wf(&base.surfaces), vstd::std_specs::btree::btree_map_wf(&candidate.surfaces),
+        vstd::std_specs::btree::btree_map_wf(before), vstd::std_specs::btree::btree_map_wf(after),
         vstd::laws_cmp::obeys_cmp::<String>(),
         forall|a: Option<&'d V>, b: Option<&'d V>, p: &String, m: &String, x: bool, y: bool|
             visit.requires((a, b, p, m, x, y)),
