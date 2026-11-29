@@ -9,7 +9,6 @@ use policy::semantic;
 #[cfg(not(verus_keep_ghost))]
 #[path = "../../judge-mixed/src/semantic.rs"]
 mod semantic;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -65,7 +64,8 @@ fn classification_error_follows_endpoint_order(
     a:&std::collections::BTreeMap<String,String>, ar:&[policy::Rule],
     b:&std::collections::BTreeMap<String,String>, br:&[policy::Rule],
 )
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::std_specs::btree::btree_map_wf(a), vstd::std_specs::btree::btree_map_wf(b),
+        vstd::laws_cmp::obeys_cmp::<String>(),
 {
     let result=policy::classification::validate_endpoints(a,ar,b,br);
     assert(if !policy::valid_surfaces(a@) { result matches Err(e) && e@ == "E_SURFACE_REFERENCE: unknown surface"@ }
@@ -95,6 +95,11 @@ fn both_document_sides_and_all_projected_changes_survive()
     let mut old=std::collections::BTreeMap::<String,u8>::new();
     let mut new=std::collections::BTreeMap::<String,u8>::new();
     old.insert(path.clone(),5);new.insert(path.clone(),9);
+    proof {
+        policy::cmp_eq_agrees_with_eq_spec::<String>();
+        policy::keyed_entry(&old, path);
+        policy::keyed_entry(&new, path);
+    }
     let (left,right)=policy::document_pair(&old,&new,&path);
     expect(matches!(left,Some(x) if *x==5) && matches!(right,Some(x) if *x==9));
     let candidate=|flag:&u8| -> (out:Option<u8>) ensures out==(if *flag==1 {None} else {Some(*flag)}), {
@@ -124,7 +129,7 @@ fn one_rule_receives_the_old_and_new_documents_and_preserves_the_other_path<T>(
         { Ok(vec![4u8,9u8]) };
     let err=|_p:&String| ->(x:u8) ensures x==3, {3u8};
     let output=policy::fields_for_path(&rules,path,Some(first),Some(second),true,false,true,evaluate,err);
-    proof { if let Ok(values)=output {
+    proof { if let Ok(values)=&output {
         let batches=choose|batches:Seq<Vec<u8>>| #[trigger] policy::visited_patterns(rules@,2,path,Some(first),Some(second),true,false,true,evaluate,batches)
             && values@==policy::flattened(batches);
         assert(policy::field_batch(rules@[0],path,Some(first),Some(second),true,false,true,evaluate,batches[0]));
@@ -194,7 +199,7 @@ fn path_admission_uses_the_corresponding_endpoint_and_preserves_failure_order()
         if let Err(PathFailure::Semantic(e)) = missing {
             assert(false);
         }
-        if let Ok(row) = missing {
+        if let Ok(row) = &missing {
             assert(row.product.is_some());
         }
     }
@@ -205,8 +210,8 @@ fn path_admission_uses_the_corresponding_endpoint_and_preserves_failure_order()
     let semantic = classify_path(&base, &candidate, &delta, &before, &after, &patterns, visit);
     proof {
         if let Err(PathFailure::Semantic(e)) = semantic {
-            let a = policy::classification::entry(&before, &delta.path);
-            let b = policy::classification::entry(&after, &delta.path);
+            let a = policy::document_entry(&before, &delta.path);
+            let b = policy::document_entry(&after, &delta.path);
             let i = choose|i: int| 0 <= i < patterns.len() && patterns@[i].0@ == delta.path@
                 && #[trigger] visit.ensures((a, b, &patterns@[i].1, &patterns@[i].2, true, false),
                     Err::<Vec<u8>, PathFailure<u8>>(PathFailure::Semantic(e)));
@@ -220,19 +225,19 @@ fn path_admission_uses_the_corresponding_endpoint_and_preserves_failure_order()
 fn typed_classification_and_report_keep_every_distinct_source_field() {
     let path=String::from_str("p");let old=String::from_str("old");let new=String::from_str("new");
     let change=policy::semantic_change("/v","add-modify-delete",policy::Difference {key:&path,before:Some(&3u8),after:Some(&8u8)});
-    expect(<&str>::exec_eq(change.identity.as_str(),path.as_str()) && matches!(change.before,Some(x) if *x==3) && matches!(change.after,Some(x) if *x==8));
-    expect(<&str>::exec_eq(change.pattern,"/v") && <&str>::exec_eq(change.on,"add-modify-delete"));
+    expect(change.identity.as_str() == path.as_str() && matches!(change.before,Some(x) if *x==3) && matches!(change.after,Some(x) if *x==8));
+    expect(change.pattern == "/v" && change.on == "add-modify-delete");
     let row=policy::surface_row(&path,Some(&old),Some(&new),policy::Surfaces{whole_rule:false,product:true},vec![4u8,9u8]);
     let r=row.rule.unwrap();let p=row.product.unwrap();
     expect(!r.whole_file && r.semantic.len()==2 && r.semantic[0]==4 && r.semantic[1]==9);
-    expect(<&str>::exec_eq(r.surfaces.path.as_str(),path.as_str()) && <&str>::exec_eq(p.path.as_str(),path.as_str()));
-    expect(<&str>::exec_eq(r.surfaces.before_surface.unwrap().as_str(),old.as_str()) && <&str>::exec_eq(r.surfaces.after_surface.unwrap().as_str(),new.as_str()));
-    expect(<&str>::exec_eq(p.before_surface.unwrap().as_str(),old.as_str()) && <&str>::exec_eq(p.after_surface.unwrap().as_str(),new.as_str()));
+    expect(r.surfaces.path.as_str() == path.as_str() && p.path.as_str() == path.as_str());
+    expect(r.surfaces.before_surface.unwrap().as_str() == old.as_str() && r.surfaces.after_surface.unwrap().as_str() == new.as_str());
+    expect(p.before_surface.unwrap().as_str() == old.as_str() && p.after_surface.unwrap().as_str() == new.as_str());
     let out=policy::classification(vec![&path],vec![1u8],vec![&new],vec![2u8]);
-    expect(out.mixed && !out.requires_acknowledgement && <&str>::exec_eq(out.rule_paths[0].as_str(),path.as_str()) && <&str>::exec_eq(out.product_paths[0].as_str(),new.as_str()));
+    expect(out.mixed && !out.requires_acknowledgement && out.rule_paths[0].as_str() == path.as_str() && out.product_paths[0].as_str() == new.as_str());
     expect(out.changes[0]==1 && out.product_changes[0]==2);
     let costed=policy::costed(out);
-    expect(<&str>::exec_eq(costed.schema,"chrono-rule-changes/v2"));
+    expect(costed.schema == "chrono-rule-changes/v2");
     let bound=policy::bind_report(costed,10u8);
     expect(bound.binding==10 && bound.changes.classification.changes[0]==1);
 }
@@ -243,7 +248,8 @@ fn plan_checks_whole_endpoint_before_schema_or_deserialization(
     a: &std::collections::BTreeMap<String,String>, ar: &[policy::Rule],
     b: &std::collections::BTreeMap<String,String>, br: &[policy::Rule],
 )
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::std_specs::btree::btree_map_wf(a), vstd::std_specs::btree::btree_map_wf(b),
+        vstd::laws_cmp::obeys_cmp::<String>(),
 {
     let fail=|| -> (r:Result<Vec<policy::Delta>,u8>) ensures r==Err::<Vec<policy::Delta>,u8>(17), {Err(17)};
     let bad = policy::plan_delta(a,ar,b,br,None,fail);
@@ -293,7 +299,7 @@ impl<'a> policy::ObjectCursor<'a,u8> for PairCursor<'a> {
 
 #[cfg_attr(not(verus_keep_ghost),test)]
 fn whole_array_normalization_keeps_the_nested_first_error()
-    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp::<&String>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
     use semantic::{Node, normalize_node, select_node};
     let rows: &[u8] = &[1u8];
@@ -338,7 +344,7 @@ fn whole_array_normalization_keeps_the_nested_first_error()
 
 #[cfg_attr(not(verus_keep_ghost),test)]
 fn normalizing_object_members_preserves_the_recursed_results_and_first_error()
-    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp::<&String>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
     use policy::ObjectCursor;
     use semantic::{Node, Normalized, normalize_node};
@@ -364,24 +370,28 @@ fn normalizing_object_members_preserves_the_recursed_results_and_first_error()
     { Ok(None) };
     let normal = normalize_node(Node::Object(cursor), adapted, array, ids);
     proof {
+        policy::cmp_eq_agrees_with_eq_spec::<&String>();
         assert(source =~= members@);
         if let Ok(Normalized::Object((_, entries))) = &normal {
             let states = choose|states: Seq<std::collections::BTreeMap<&String, u8>>|
                 #[trigger] semantic::normalized_members(source, adapted, states, 2)
-                    && states.last()@ == entries@;
+                    && policy::keyed_entries(states.last()@) == policy::keyed_entries(entries@);
             assert(semantic::normalized_members(source, adapted, states, 2));
             assert(source[0] == (&a, &first) && source[1] == (&b, &second));
             assert(states.len() == 3);
-            assert(states[1]@ == states[0]@.insert(&a, states[1]@[&a]));
-            assert(states[2]@ == states[1]@.insert(&b, states[2]@[&b]));
-            assert(adapted.ensures((&a, &first), Ok::<u8, u8>(states[1]@[&a])));
-            assert(adapted.ensures((&b, &second), Ok::<u8, u8>(states[2]@[&b])));
-            assert(states[1]@[&a] == 12 && states[2]@[&b] == 15);
+            let empty = policy::keyed_entries(states[0]@);
+            let one = policy::keyed_entries(states[1]@);
+            let two = policy::keyed_entries(states[2]@);
+            assert(one == empty.insert(a@, one[a@]));
+            assert(two == one.insert(b@, two[b@]));
+            assert(adapted.ensures((&a, &first), Ok::<u8, u8>(one[a@])));
+            assert(adapted.ensures((&b, &second), Ok::<u8, u8>(two[b@])));
+            assert(one[a@] == 12 && two[b@] == 15);
             reveal_strlit("a");
             reveal_strlit("b");
-            assert("a"@[0] == 'a' && "b"@[0] == 'b' && a != b);
+            assert("a"@[0] == 'a' && "b"@[0] == 'b' && a@ != b@);
             assert(states.last() == states[2]);
-            assert(entries@ == states[2]@ && entries@[&a] == 12 && entries@[&b] == 15);
+            assert(policy::keyed_entries(entries@) == two && two[a@] == 12 && two[b@] == 15);
         } else if let Err(error) = normal {
             let (i, _states) = choose|i: int, states: Seq<std::collections::BTreeMap<&String, u8>>|
                 0 <= i < source.len() && #[trigger] semantic::normalized_members(source, adapted, states, i)
@@ -391,8 +401,8 @@ fn normalizing_object_members_preserves_the_recursed_results_and_first_error()
         }
     }
     if let Ok(Normalized::Object((_, entries))) = normal {
-        expect(matches!(entries.get(&&a), Some(value) if *value == 12));
-        expect(matches!(entries.get(&&b), Some(value) if *value == 15));
+        expect(matches!(policy::get_keyed(&entries, &&a), Some(value) if *value == 12));
+        expect(matches!(policy::get_keyed(&entries, &&b), Some(value) if *value == 15));
     } else {
         expect(false);
     }
@@ -411,16 +421,16 @@ fn normalizing_object_members_preserves_the_recursed_results_and_first_error()
             assert(source =~= members@);
             if i > 0 {
                 assert(fail.ensures((source[0].0, source[0].1),
-                    Ok::<u8, u8>(states[1]@[source[0].0])));
+                    Ok::<u8, u8>(policy::keyed_entries(states[1]@)[source[0].0@])));
                 assert(false);
             }
             assert(error == 2);
         } else if let Ok(Normalized::Object((_, entries))) = &failed {
             let states = choose|states: Seq<std::collections::BTreeMap<&String, u8>>|
                 #[trigger] semantic::normalized_members(source, fail, states, 2)
-                    && states.last()@ == entries@;
+                    && policy::keyed_entries(states.last()@) == policy::keyed_entries(entries@);
             assert(fail.ensures((source[0].0, source[0].1),
-                Ok::<u8, u8>(states[1]@[source[0].0])));
+                Ok::<u8, u8>(policy::keyed_entries(states[1]@)[source[0].0@])));
             assert(false);
         }
     }
@@ -478,8 +488,8 @@ fn literal_and_wildcard_array_steps_pass_the_same_physical_index_and_stable_iden
             Ok::<u8,u8>(12)
         } else { Err::<u8,u8>(3) }
     {
-        if *row == 12 && depth == 2 && <&str>::exec_eq(component, "1")
-            && <&str>::exec_eq(id.as_str(), "id:s")
+        if *row == 12 && depth == 2 && component == "1"
+            && id.as_str() == "id:s"
         { Ok(12) } else { Err(3) }
     };
     let row = 12u8;
@@ -513,7 +523,7 @@ fn literal_object_members_skip_non_matches_and_keep_the_recursive_result()
             Ok::<u8,u8>(*v)
         } else { Err::<u8,u8>(17) },
     {
-        if depth == 1 && <&str>::exec_eq(component, "a") && <&str>::exec_eq(id.as_str(), "key:a") {
+        if depth == 1 && component == "a" && id.as_str() == "key:a" {
             Ok(*v)
         } else {
             Err(17)
@@ -564,14 +574,14 @@ fn literal_object_members_skip_non_matches_and_keep_the_recursive_result()
 
 #[cfg(verus_keep_ghost)]
 fn every_returned_pattern_has_a_nonempty_declaration_at_an_input_endpoint(a:&[policy::Rule],b:&[policy::Rule])
-    requires vstd::laws_cmp::obeys_cmp::<policy::Pattern>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
     let result=policy::patterns(a,b);
-    assert forall|p:policy::Pattern| #[trigger] result@.contains(p)==(
+    assert forall|p:policy::PatternView| #[trigger] result.deep_view().contains(p)==(
         (exists|i:int,j:int| 0<=i<a.len() && 0<=j<a@[i].pointers.len() &&
-            (#[trigger] a@[i].pointers[j])==p.1 && a@[i].path==p.0 && a@[i].on==p.2)
+            (#[trigger] a@[i].pointers[j]@)==p.1 && a@[i].path@==p.0 && a@[i].on@==p.2)
         || (exists|i:int,j:int| 0<=i<b.len() && 0<=j<b@[i].pointers.len() &&
-            (#[trigger] b@[i].pointers[j])==p.1 && b@[i].path==p.0 && b@[i].on==p.2)
+            (#[trigger] b@[i].pointers[j]@)==p.1 && b@[i].path@==p.0 && b@[i].on@==p.2)
     ) by {}
 }
 
@@ -587,15 +597,27 @@ fn blob_presence_is_checked_on_each_side() {
 fn normalized_arrays_keep_positions_or_exact_row_keys() {
     let vals=vec![3u8,5u8];
     match policy::array_form(None::<Vec<u64>>,vals) {
-        policy::ArrayForm::Array((tag,v))=>expect(<&str>::exec_eq(tag,"array") && v.len()==2 && v[0]==3 && v[1]==5),
+        policy::ArrayForm::Array((tag,v))=>expect(tag == "array" && v.len()==2 && v[0]==3 && v[1]==5),
         _=>expect(false),
     }
     let name=8u64;
     let rows=vec![name];
-    proof {assert(rows@.no_duplicates());}
-    match policy::array_form(Some(rows),vec![4u8]) {
+    let values=vec![4u8];
+    let ghost row_keys = rows@;
+    let ghost row_values = values@;
+    proof {assert(policy::key_views(row_keys) =~= seq![name]);}
+    match policy::array_form(Some(rows),values) {
         policy::ArrayForm::Rows((tag,map))=>{
-            expect(<&str>::exec_eq(tag,"rows"));expect(matches!(map.get(&name),Some(x) if *x==4));
+            proof {
+                assert(row_keys[0] == name && row_values[0] == 4);
+                assert(policy::key_views(row_keys).len() == 1 && policy::key_views(row_keys)[0] == name);
+                assert(policy::key_views(row_keys).contains(name));
+                assert(policy::keyed_entries(map@).dom() == policy::key_views(row_keys).to_set());
+                assert(policy::key_views(row_keys).to_set().contains(name));
+                assert(policy::keyed_entries(map@).contains_key(name));
+                assert(policy::keyed_entries(map@)[name] == 4);
+            }
+            expect(tag == "rows");expect(matches!(policy::get_keyed(&map, &name),Some(x) if *x==4));
         },
         _=>expect(false),
     }
@@ -622,14 +644,23 @@ fn each_child_is_visited_in_order_and_only_the_first_error_is_returned() {
 #[cfg_attr(not(verus_keep_ghost),test)]
 fn report_wraps_original_classification_and_both_sets_of_references() {
     let message=|| -> (v:String) ensures v@=="text"@, {String::from_str("text")};
-    let r=[1u8]; let p=[2u8]; let input=7u8;
-    let output=policy::report_envelope(&r,&p,&input,"HOST",message);
-    expect(<&str>::exec_eq(output.status,"warn") && *output.outputs.rule_changes==7 && output.findings.len()==1);
-    let f=&output.findings[0];expect(<&str>::exec_eq(f.code,"HOST") && <&str>::exec_eq(f.level,"warning"));
-    expect(<&str>::exec_eq(f.message.as_str(),"text") && <&str>::exec_eq(f.causes[0],"/outputs/rule_changes"));
+    let r: &[u8] = &[1u8]; let p: &[u8] = &[2u8]; let input=7u8;
+    let output=policy::report_envelope(r,p,&input,"HOST",message);
+    expect(output.status == "warn" && *output.outputs.rule_changes==7 && output.findings.len()==1);
+    let f=&output.findings[0];expect(f.code == "HOST" && f.level == "warning");
+    expect(f.message.as_str() == "text" && f.causes[0] == "/outputs/rule_changes");
+    proof {
+        assert(r@ =~= seq![1u8]);
+        assert(p@ =~= seq![2u8]);
+        assert(f.delta_refs@.unref() == r@ + p@);
+        assert(f.delta_refs@.unref() =~= seq![1u8, 2u8]);
+        assert(f.delta_refs@.unref().len() == f.delta_refs@.len());
+        assert(f.delta_refs@.unref()[0] == *f.delta_refs@[0]);
+        assert(f.delta_refs@.unref()[1] == *f.delta_refs@[1]);
+    }
     expect(f.delta_refs.len()==2 && *f.delta_refs[0]==1 && *f.delta_refs[1]==2);
-    let empty:[u8;0]=[];let output=policy::report_envelope(&r,&empty,&input,"unused",message);
-    expect(<&str>::exec_eq(output.status,"pass") && output.findings.len()==0 && *output.outputs.rule_changes==7);
+    let empty:[u8;0]=[];let output=policy::report_envelope(r,&empty,&input,"unused",message);
+    expect(output.status == "pass" && output.findings.len()==0 && *output.outputs.rule_changes==7);
 }
 
 #[cfg_attr(not(verus_keep_ghost),test)]
@@ -640,6 +671,18 @@ fn stable_identity_union_and_original_values_survive_comparison() {
     let key1=1u64; let key2=2u64; let key3=3u64;
     let keys=policy::selection_keys(&old,&new);
     proof {
+        broadcast use Set::lemma_map_contains;
+        assert(old@.dom() =~= set![key1,key2]);
+        assert(new@.dom() =~= set![key2,key3]);
+        assert(policy::keyed_entries(old@).dom() =~= old@.dom());
+        assert(policy::keyed_entries(new@).dom() =~= new@.dom());
+        assert(keys.deep_view() =~= set![key1,key2,key3]);
+        assert forall|key: &u64| #[trigger] keys@.contains(key) == keys.deep_view().contains(*key) by {
+            if keys.deep_view().contains(*key) {
+                let stored = choose|stored: &u64| #[trigger] keys@.contains(stored) && *stored == *key;
+                assert(stored == key);
+            }
+        }
         assert(keys@ =~= set![&key1,&key2,&key3]);
         assert(set![&key1,&key2,&key3].len()==3);
     }
@@ -679,22 +722,22 @@ fn native_programs_receive_the_exact_prefix_and_original_arguments() {
     let executable = 42u8;
     let forwarded = [0xffu8,0,2];
     let prepare = policy::invocation(true,&executable,"version",&forwarded);
-    expect(<&str>::exec_eq(prepare.program,"chrono-judge-registration"));
+    expect(prepare.program == "chrono-judge-registration");
     expect(prepare.forwarded.len()==0 && prepare.prefix.len()==2);
     use policy::Argument::{Text,Executable};
-    expect(matches!(&prepare.prefix[0],Text(text) if <&str>::exec_eq(text,"classification-inputs-v1")));
+    expect(matches!(&prepare.prefix[0],Text(text) if *text == "classification-inputs-v1"));
     expect(matches!(&prepare.prefix[1],Executable(path) if **path == 42));
     let pipeline=policy::invocation(false,&executable,"version",&forwarded);
-    expect(<&str>::exec_eq(pipeline.program,"chrono-harness"));
+    expect(pipeline.program == "chrono-harness");
     expect(pipeline.prefix.len()==7 && pipeline.forwarded.len()==3);
     expect(pipeline.forwarded[0]==255 && pipeline.forwarded[1]==0 && pipeline.forwarded[2]==2);
-    expect(matches!(&pipeline.prefix[0],Text(t) if <&str>::exec_eq(t,"judge-pipeline")));
-    expect(matches!(&pipeline.prefix[1],Text(t) if <&str>::exec_eq(t,"chrono-judge-mixed")));
-    expect(matches!(&pipeline.prefix[2],Text(t) if <&str>::exec_eq(t,"version")));
+    expect(matches!(&pipeline.prefix[0],Text(t) if *t == "judge-pipeline"));
+    expect(matches!(&pipeline.prefix[1],Text(t) if *t == "chrono-judge-mixed"));
+    expect(matches!(&pipeline.prefix[2],Text(t) if *t == "version"));
     expect(matches!(&pipeline.prefix[3],Executable(path) if **path==42));
-    expect(matches!(&pipeline.prefix[4],Text(t) if <&str>::exec_eq(t,"prepare-classification-v1")));
+    expect(matches!(&pipeline.prefix[4],Text(t) if *t == "prepare-classification-v1"));
     expect(matches!(&pipeline.prefix[5],Executable(path) if **path==42));
-    expect(matches!(&pipeline.prefix[6],Text(t) if <&str>::exec_eq(t,"report-v1")));
+    expect(matches!(&pipeline.prefix[6],Text(t) if *t == "report-v1"));
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
@@ -703,9 +746,9 @@ fn process_location_and_returned_exec_preserve_the_actual_error() {
     let path=|| -> (r:Result<u8,u8>) ensures r==Ok::<u8,u8>(47), {Ok(47)};
     let exec=|p:u8| -> (r:(&'static str,u8)) ensures r.0@=="target"@ && r.1==p, {("target",p)};
     let (s,n,e)=policy::delegation_failure(no_path,exec);
-    expect(s==2 && <&str>::exec_eq(n,"chrono-judge-mixed") && e==19);
+    expect(s==2 && n == "chrono-judge-mixed" && e==19);
     let (s,n,e)=policy::delegation_failure(path,exec);
-    expect(s==2 && <&str>::exec_eq(n,"target") && e==47);
+    expect(s==2 && n == "target" && e==47);
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
@@ -741,7 +784,7 @@ fn document_command_is_selected_only_without_extra_arguments() {
     }
     expect(matches!(policy::data_command("document-paths-v1", 0), Some(Ok(policy::DataCommand::Documents))));
     match policy::data_command("document-paths-v1", 1) {
-        Some(Err(label)) => expect(<&str>::exec_eq(label, "document-paths-v1")),
+        Some(Err(label)) => expect(label == "document-paths-v1"),
         _ => expect(false),
     }
 }
@@ -752,16 +795,16 @@ fn document_command_is_selected_only_without_extra_arguments() {
 fn complete_document_paths_have_no_missing_or_extra_members<'a>(
     base: &'a [policy::Rule], candidate: &'a [policy::Rule], delta: &'a [policy::Delta],
 )
-    requires vstd::laws_cmp::obeys_cmp::<&String>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
     let paths = policy::required_paths(base, candidate, delta);
-    assert forall|path: &String| {
-        let declared = (exists|i: int| 0 <= i < base.len() && #[trigger] base@[i].path == *path && base@[i].pointers.len() != 0)
-            || (exists|i: int| 0 <= i < candidate.len() && #[trigger] candidate@[i].path == *path && candidate@[i].pointers.len() != 0);
-        let before = exists|i: int| 0 <= i < delta.len() && #[trigger] delta@[i].path == *path && delta@[i].old_blob.is_some();
-        let after = exists|i: int| 0 <= i < delta.len() && #[trigger] delta@[i].path == *path && delta@[i].new_blob.is_some();
-        &&& #[trigger] paths.base@.contains(path) == (declared && before)
-        &&& #[trigger] paths.candidate@.contains(path) == (declared && after)
+    assert forall|path: Seq<char>| {
+        let declared = (exists|i: int| 0 <= i < base.len() && #[trigger] base@[i].path@ == path && base@[i].pointers.len() != 0)
+            || (exists|i: int| 0 <= i < candidate.len() && #[trigger] candidate@[i].path@ == path && candidate@[i].pointers.len() != 0);
+        let before = exists|i: int| 0 <= i < delta.len() && #[trigger] delta@[i].path@ == path && delta@[i].old_blob.is_some();
+        let after = exists|i: int| 0 <= i < delta.len() && #[trigger] delta@[i].path@ == path && delta@[i].new_blob.is_some();
+        &&& #[trigger] paths.base.deep_view().contains(path) == (declared && before)
+        &&& #[trigger] paths.candidate.deep_view().contains(path) == (declared && after)
     } by {}
 }
 
@@ -889,6 +932,14 @@ fn document_fields_and_blob_sides_determine_exact_distinct_paths() {
     policy::select_document(&named, &mut before, &mut after, 3, true, true);
     policy::select_document(&named, &mut before, &mut after, 4, false, false);
     policy::select_document(&named, &mut before, &mut after, 9, true, true);
+    proof {
+        broadcast use Set::lemma_map_contains;
+        assert(before@ =~= before.deep_view());
+        assert(after@ =~= after.deep_view());
+        assert(before@ =~= set![1u64, 3u64]);
+        assert(after@ =~= set![2u64, 3u64]);
+        assert(before@.len() == 2 && after@.len() == 2);
+    }
     expect(before.len() == 2 && before.contains(&1) && before.contains(&3));
     expect(after.len() == 2 && after.contains(&2) && after.contains(&3));
 }
@@ -917,23 +968,23 @@ fn plan_admits_the_first_cost_only_after_impact_delta_costs_and_binding_agree() 
     let costs = [19u8, 19u8];
 
     match policy::plan_predecessors(0, equal, yes, &empty, equal, no) {
-        Err(e) => expect(<&str>::exec_eq(e, "E_IMPACT: missing or conflicting bound FILEMAP output")),
+        Err(e) => expect(e == "E_IMPACT: missing or conflicting bound FILEMAP output"),
         Ok(_) => expect(false),
     }
     match policy::plan_predecessors(1, equal, no, &empty, equal, no) {
-        Err(e) => expect(<&str>::exec_eq(e, "E_IMPACT: missing or conflicting bound FILEMAP output")),
+        Err(e) => expect(e == "E_IMPACT: missing or conflicting bound FILEMAP output"),
         Ok(_) => expect(false),
     }
     match policy::plan_predecessors(1, equal, yes, &empty, equal, no) {
-        Err(e) => expect(<&str>::exec_eq(e, "E_COST_INPUT: missing predecessor costs")),
+        Err(e) => expect(e == "E_COST_INPUT: missing predecessor costs"),
         Ok(_) => expect(false),
     }
     match policy::plan_predecessors(1, equal, yes, &costs, disagree, yes) {
-        Err(e) => expect(<&str>::exec_eq(e, "E_COST_INPUT: conflicting costs or mismatched endpoint/context binding")),
+        Err(e) => expect(e == "E_COST_INPUT: conflicting costs or mismatched endpoint/context binding"),
         Ok(_) => { assert(!disagree.ensures((0usize,),true)); expect(false); }
     }
     match policy::plan_predecessors(1, equal, yes, &costs, equal, no) {
-        Err(e) => expect(<&str>::exec_eq(e, "E_COST_INPUT: conflicting costs or mismatched endpoint/context binding")),
+        Err(e) => expect(e == "E_COST_INPUT: conflicting costs or mismatched endpoint/context binding"),
         Ok(_) => expect(false),
     }
     match policy::plan_predecessors(2, equal, yes, &costs, equal, yes) {
@@ -969,15 +1020,23 @@ fn expect(value: bool) requires value {
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn report_preserves_rule_then_product_references_and_status() {
     let empty: [u8; 0] = [];
-    let rules = [1u8, 2u8];
-    let products = [2u8, 3u8];
-    let (pass, none) = policy::report_finding(&rules, &empty);
-    expect(<&str>::exec_eq(pass, "pass") && none.is_none());
-    let (pass, none) = policy::report_finding(&empty, &products);
-    expect(<&str>::exec_eq(pass, "pass") && none.is_none());
-    let (warn, refs) = policy::report_finding(&rules, &products);
-    expect(<&str>::exec_eq(warn, "warn") && refs.is_some());
+    let rules: &[u8] = &[1u8, 2u8];
+    let products: &[u8] = &[2u8, 3u8];
+    let (pass, none) = policy::report_finding(rules, &empty);
+    expect(pass == "pass" && none.is_none());
+    let (pass, none) = policy::report_finding(&empty, products);
+    expect(pass == "pass" && none.is_none());
+    let (warn, refs) = policy::report_finding(rules, products);
+    expect(warn == "warn" && refs.is_some());
     let refs = refs.unwrap();
+    proof {
+        assert(rules@ =~= seq![1u8, 2u8]);
+        assert(products@ =~= seq![2u8, 3u8]);
+        assert(refs@.unref() == rules@ + products@);
+        assert(refs@.unref() =~= seq![1u8, 2u8, 2u8, 3u8]);
+        assert(refs@.unref().len() == refs@.len());
+        assert forall|i: int| 0 <= i < refs.len() implies refs@.unref()[i] == *refs@[i] by {};
+    }
     expect(refs.len() == 4);
     expect(*refs[0] == 1 && *refs[1] == 2 && *refs[2] == 2 && *refs[3] == 3);
 }

@@ -18,13 +18,26 @@ pub mod cost_input;
 #[path = "semantic.rs"]
 pub mod semantic;
 use std::collections::{BTreeMap, BTreeSet};
-use vstd::contrib::exec_spec::ExecSpecEq;
-#[cfg(not(verus_keep_ghost))]
-use vstd::prelude::verus;
+#[cfg(verus_keep_ghost)]
+use vstd::assert_maps_equal;
+#[cfg(verus_keep_ghost)]
+use vstd::laws_cmp::{obeys_cmp, obeys_cmp_deep_eq, obeys_cmp_ord, obeys_cmp_partial_ord};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(not(verus_keep_ghost))]
+use vstd::prelude::{Ghost, verus};
 use vstd::seq::Seq;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::btree::{
+    btree_map_insert_ensures, btree_map_inv, btree_map_wf, btree_set_inv, btree_set_wf,
+};
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::cmp::{OrdSpec, PartialEqSpec};
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::iter::IteratorSpec;
 use vstd::string::StringExecFns;
+#[cfg(not(verus_keep_ghost))]
+use vstd::view::DeepView;
 
 verus! {
 
@@ -161,12 +174,13 @@ pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerErro
     let mut parts: Vec<Vec<char>> = Vec::new();
     let mut current: Vec<char> = Vec::new();
     let mut escaped = false;
+    let ghost mut consumed: int = 1;
     loop
-        invariant pointer@.len() > 0, pointer@[0] == '/', chars@.1 == pointer@, 1 <= chars@.0 <= pointer@.len(),
-            scanned(pointer@, chars@.0).is_some(),
-            ({ let s = scanned(pointer@, chars@.0).unwrap();
+        invariant pointer@.len() > 0, pointer@[0] == '/', chars.remaining() == pointer@.skip(consumed), 1 <= consumed <= pointer@.len(),
+            scanned(pointer@, consumed).is_some(),
+            ({ let s = scanned(pointer@, consumed).unwrap();
                s.parts == component_views(parts@) && s.current == current@ && s.escaped == escaped }),
-        decreases pointer@.len() - chars@.0,
+        decreases pointer@.len() - consumed,
     {
         let Some(c) = chars.next() else {
             if escaped { return Err(PointerError::Escape); }
@@ -175,12 +189,13 @@ pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerErro
             assert(component_views(parts@) =~= component_views(prior).push(current@));
             return Ok(parts);
         };
+        proof { consumed = consumed + 1; assert(chars.remaining() =~= pointer@.skip(consumed)); }
         if escaped {
             let decoded = match c {
                 '0' => '~',
                 '1' => '/',
                 _ => {
-                    proof { invalid_suffix(pointer@, chars@.0, pointer@.len() as int); }
+                    proof { invalid_suffix(pointer@, consumed, pointer@.len() as int); }
                     return Err(PointerError::Escape);
                 }
             };
@@ -218,31 +233,35 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
 {
     let mut out = Vec::new();
     let mut parents = parent.chars();
+    let ghost mut consumed: int = 0;
     loop
-        invariant parents@.1 == parent@, 0 <= parents@.0 <= parent@.len(),
-            out@ == parent@.take(parents@.0),
+        invariant parents.remaining() == parent@.skip(consumed), 0 <= consumed <= parent@.len(),
+            out@ == parent@.take(consumed),
         ensures out@ == parent@,
-        decreases parent@.len() - parents@.0,
+        decreases parent@.len() - consumed,
     {
         let Some(c) = parents.next() else { assert(out@ =~= parent@); break; };
+        proof { consumed = consumed + 1; assert(parents.remaining() =~= parent@.skip(consumed)); }
         out.push(c);
-        assert(out@ =~= parent@.take(parents@.0));
+        assert(out@ =~= parent@.take(consumed));
     }
     assert(out@ =~= parent@);
     out.push('/');
     let mut chars = key.chars();
+    let ghost mut consumed: int = 0;
     loop
-        invariant chars@.1 == key@, 0 <= chars@.0 <= key@.len(),
-            out@ == parent@.push('/') + escaped_prefix(key@, chars@.0),
-        decreases key@.len() - chars@.0,
+        invariant chars.remaining() == key@.skip(consumed), 0 <= consumed <= key@.len(),
+            out@ == parent@.push('/') + escaped_prefix(key@, consumed),
+        decreases key@.len() - consumed,
     {
         let Some(c) = chars.next() else { return out; };
+        proof { consumed = consumed + 1; assert(chars.remaining() =~= key@.skip(consumed)); }
         match c {
             '~' => { out.push('~'); out.push('0'); }
             '/' => { out.push('~'); out.push('1'); }
             c => out.push(c),
         }
-        assert(out@ =~= parent@.push('/') + escaped_prefix(key@, chars@.0));
+        assert(out@ =~= parent@.push('/') + escaped_prefix(key@, consumed));
     }
 }
 
@@ -250,7 +269,7 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
 pub fn matches_child(token: &str, key: &str) -> (selected: bool)
     ensures selected == (token@ == "*"@ || token@ == key@),
 {
-    <&str>::exec_eq(token, "*") || <&str>::exec_eq(token, key)
+    token == "*" || token == key
 }
 
 /// A single row with an id or path switches the whole array to stable row identities.
@@ -281,7 +300,7 @@ pub open spec fn nonempty(field: IdentityField) -> Option<Seq<char>> {
 pub fn retirement_rows(workflow: bool, pointer: &str) -> (typed: bool)
     ensures typed == (workflow && pointer@ == "/retirements"@),
 {
-    workflow && <&str>::exec_eq(pointer, "/retirements")
+    workflow && pointer == "/retirements"
 }
 
 /// Ordinary rows prefer a present id. Workflow retirements also require a kind.
@@ -302,12 +321,12 @@ pub fn row_identity<'a>(id: IdentityField<'a>, path: IdentityField<'a>, kind: Id
 {
     let has_id = !matches!(id, IdentityField::Missing);
     let value = match if has_id { id } else { path } {
-        IdentityField::Text(s) if !<&str>::exec_eq(s,"") => s,
+        IdentityField::Text(s) if s != "" => s,
         _ => return Err("E_SEMANTIC_IDENTITY: mixed or invalid path/id rows"),
     };
     if retirement {
         let k = match kind {
-            IdentityField::Text(s) if !<&str>::exec_eq(s,"") => s,
+            IdentityField::Text(s) if s != "" => s,
             _ => return Err("E_SEMANTIC_IDENTITY: invalid retirement kind"),
         };
         if !has_id { return Err("E_SEMANTIC_IDENTITY: retirement requires id"); }
@@ -322,7 +341,7 @@ pub fn field_changed(
 ) -> (changed: bool)
     ensures changed == selected_change(mode@,before,after,equal_values),
 {
-    if !before { return after && !<&str>::exec_eq(mode, "modify-delete-existing"); }
+    if !before { return after && mode != "modify-delete-existing"; }
     !after || !equal_values
 }
 
@@ -351,32 +370,41 @@ pub struct DocumentPaths<'a> {
     pub candidate: BTreeSet<&'a String>,
 }
 
-pub open spec fn named_by(rules: Seq<Rule>, end: int, path: &String) -> bool {
-    exists|i: int| 0 <= i < end && #[trigger] rules[i].path == *path && rules[i].pointers.len() > 0
+pub proof fn cmp_eq_agrees_with_eq_spec<K: Ord>()
+    requires obeys_cmp::<K>(),
+    ensures forall|a: K, b: K| #[trigger] a.cmp_spec(&b) is Equal <==> a.eq_spec(&b),
+{
+    reveal(obeys_cmp_partial_ord);
+    reveal(obeys_cmp_ord);
 }
 
-pub open spec fn present_on(delta: Seq<Delta>, end: int, path: &String, base: bool) -> bool {
-    exists|i: int| 0 <= i < end && #[trigger] delta[i].path == *path
+pub open spec fn named_by(rules: Seq<Rule>, end: int, path: Seq<char>) -> bool {
+    exists|i: int| 0 <= i < end && #[trigger] rules[i].path@ == path && rules[i].pointers.len() > 0
+}
+
+pub open spec fn present_on(delta: Seq<Delta>, end: int, path: Seq<char>, base: bool) -> bool {
+    exists|i: int| 0 <= i < end && #[trigger] delta[i].path@ == path
         && (if base { delta[i].old_blob.is_some() } else { delta[i].new_blob.is_some() })
 }
 
 fn register_rules<'a>(named: &mut BTreeSet<&'a String>, rules: &'a [Rule])
-    requires vstd::laws_cmp::obeys_cmp::<&String>(),
-    ensures forall|p: &String| #[trigger] named@.contains(p)
-        == (old(named)@.contains(p) || named_by(rules@, rules.len() as int, p)),
+    requires btree_set_inv(old(named)), obeys_cmp::<&String>(),
+    ensures btree_set_inv(final(named)), forall|p: Seq<char>| #[trigger] final(named).deep_view().contains(p)
+        == (old(named).deep_view().contains(p) || named_by(rules@, rules.len() as int, p)),
 {
+    proof { cmp_eq_agrees_with_eq_spec::<&String>(); }
     let mut i = 0;
     while i < rules.len()
-        invariant i <= rules.len(), vstd::laws_cmp::obeys_cmp::<&String>(),
-            forall|p: &String| #[trigger] named@.contains(p)
-                == (old(named)@.contains(p) || named_by(rules@, i as int, p)),
+        invariant btree_set_inv(named), i <= rules.len(), obeys_cmp::<&String>(), obeys_cmp_deep_eq::<&String>(),
+            forall|p: Seq<char>| #[trigger] named.deep_view().contains(p)
+                == (old(named).deep_view().contains(p) || named_by(rules@, i as int, p)),
         decreases rules.len() - i,
     {
         let rule = &rules[i];
         register_document(named, &rule.path, rule.pointers.len());
-        assert forall|p: &String| #[trigger] named@.contains(p)
-            == (old(named)@.contains(p) || named_by(rules@, i+1, p)) by {
-            if p == &rule.path && rule.pointers.len() > 0 { assert(rules@[i as int].path == *p); }
+        assert forall|p: Seq<char>| #[trigger] named.deep_view().contains(p)
+            == (old(named).deep_view().contains(p) || named_by(rules@, i+1, p)) by {
+            if p == rule.path@ && rule.pointers.len() > 0 { assert(rules@[i as int].path@ == p); }
         }
         i += 1;
     }
@@ -384,15 +412,16 @@ fn register_rules<'a>(named: &mut BTreeSet<&'a String>, rules: &'a [Rule])
 
 pub fn required_paths<'a>(base: &'a [Rule], candidate: &'a [Rule], delta: &'a [Delta])
     -> (paths: DocumentPaths<'a>)
-    requires vstd::laws_cmp::obeys_cmp::<&String>(),
+    requires obeys_cmp::<String>(),
     ensures
-        forall|p: &String| #[trigger] paths.base@.contains(p)
+        forall|p: Seq<char>| #[trigger] paths.base.deep_view().contains(p)
             == ((named_by(base@, base.len() as int, p) || named_by(candidate@, candidate.len() as int, p))
                 && present_on(delta@, delta.len() as int, p, true)),
-        forall|p: &String| #[trigger] paths.candidate@.contains(p)
+        forall|p: Seq<char>| #[trigger] paths.candidate.deep_view().contains(p)
             == ((named_by(base@, base.len() as int, p) || named_by(candidate@, candidate.len() as int, p))
                 && present_on(delta@, delta.len() as int, p, false)),
 {
+    proof { cmp_eq_agrees_with_eq_spec::<&String>(); }
     let mut named = BTreeSet::new();
     register_rules(&mut named, base);
     register_rules(&mut named, candidate);
@@ -400,20 +429,21 @@ pub fn required_paths<'a>(base: &'a [Rule], candidate: &'a [Rule], delta: &'a [D
     let mut after = BTreeSet::new();
     let mut i = 0;
     while i < delta.len()
-        invariant i <= delta.len(), vstd::laws_cmp::obeys_cmp::<&String>(),
-            forall|p: &String| #[trigger] named@.contains(p)
+        invariant btree_set_inv(&before), btree_set_inv(&after), btree_set_inv(&named), i <= delta.len(),
+            obeys_cmp::<&String>(), obeys_cmp_deep_eq::<&String>(),
+            forall|p: Seq<char>| #[trigger] named.deep_view().contains(p)
                 == (named_by(base@, base.len() as int, p) || named_by(candidate@, candidate.len() as int, p)),
-            forall|p: &String| #[trigger] before@.contains(p) == (named@.contains(p) && present_on(delta@, i as int, p, true)),
-            forall|p: &String| #[trigger] after@.contains(p) == (named@.contains(p) && present_on(delta@, i as int, p, false)),
+            forall|p: Seq<char>| #[trigger] before.deep_view().contains(p) == (named.deep_view().contains(p) && present_on(delta@, i as int, p, true)),
+            forall|p: Seq<char>| #[trigger] after.deep_view().contains(p) == (named.deep_view().contains(p) && present_on(delta@, i as int, p, false)),
         decreases delta.len() - i,
     {
         let row = &delta[i];
         select_document(&named, &mut before, &mut after, &row.path, row.old_blob.is_some(), row.new_blob.is_some());
-        assert forall|p: &String| #[trigger] before@.contains(p) == (named@.contains(p) && present_on(delta@, i+1, p, true)) by {
-            if p == &row.path && row.old_blob.is_some() { assert(delta@[i as int].path == *p); }
+        assert forall|p: Seq<char>| #[trigger] before.deep_view().contains(p) == (named.deep_view().contains(p) && present_on(delta@, i+1, p, true)) by {
+            if p == row.path@ && row.old_blob.is_some() { assert(delta@[i as int].path@ == p); }
         }
-        assert forall|p: &String| #[trigger] after@.contains(p) == (named@.contains(p) && present_on(delta@, i+1, p, false)) by {
-            if p == &row.path && row.new_blob.is_some() { assert(delta@[i as int].path == *p); }
+        assert forall|p: Seq<char>| #[trigger] after.deep_view().contains(p) == (named.deep_view().contains(p) && present_on(delta@, i+1, p, false)) by {
+            if p == row.path@ && row.new_blob.is_some() { assert(delta@[i as int].path@ == p); }
         }
         i += 1;
     }
@@ -434,13 +464,13 @@ pub fn data_command(name: &str, extra: usize) -> (selected: Option<Result<DataCo
             DataCommand::Report => name@ == "report-v1"@,
         },
 {
-    let command = if <&str>::exec_eq(name, "classify-v1") {
+    let command = if name == "classify-v1" {
         DataCommand::Classify
-    } else if <&str>::exec_eq(name, "document-paths-v1") {
+    } else if name == "document-paths-v1" {
         DataCommand::Documents
-    } else if <&str>::exec_eq(name, "plan-classification-v1") {
+    } else if name == "plan-classification-v1" {
         DataCommand::Plan
-    } else if <&str>::exec_eq(name, "report-v1") {
+    } else if name == "report-v1" {
         DataCommand::Report
     } else {
         return None;
@@ -483,7 +513,7 @@ pub fn route(operation: Option<&str>, extra: usize) -> (selected: Route<'_>)
         reveal_strlit("plan-classification-v1"); reveal_strlit("report-v1");
     }
     let name = match operation { None => return Route::Pipeline, Some(name) => name };
-    if extra == 0 && <&str>::exec_eq(name,"--version") {
+    if extra == 0 && name == "--version" {
         assert(name@[0] == '-');
         assert("document-paths-v1"@[0] == 'd' && "classify-v1"@[0] == 'c'
             && "plan-classification-v1"@[0] == 'p' && "report-v1"@[0] == 'r');
@@ -492,7 +522,7 @@ pub fn route(operation: Option<&str>, extra: usize) -> (selected: Route<'_>)
         return Route::Version;
     }
     if let Some(selected) = data_command(name,extra) { return Route::Data(selected); }
-    if extra == 0 && <&str>::exec_eq(name,"prepare-classification-v1") { Route::Prepare }
+    if extra == 0 && name == "prepare-classification-v1" { Route::Prepare }
     else { Route::Pipeline }
 }
 
@@ -591,9 +621,9 @@ pub open spec fn known_surface(value: Seq<char>) -> bool {
 fn admits_surface(s: &str) -> (admitted: bool)
     ensures admitted == known_surface(s@),
 {
-    <&str>::exec_eq(s,"product") || <&str>::exec_eq(s,"test") || <&str>::exec_eq(s,"documentation")
-        || <&str>::exec_eq(s,"membership") || <&str>::exec_eq(s,"instruction-policy")
-        || <&str>::exec_eq(s,"judge-policy") || <&str>::exec_eq(s,"judge-implementation")
+    s == "product" || s == "test" || s == "documentation"
+        || s == "membership" || s == "instruction-policy"
+        || s == "judge-policy" || s == "judge-implementation"
 }
 
 pub open spec fn known_mode(mode: Seq<char>) -> bool {
@@ -608,8 +638,22 @@ pub open spec fn valid_modes(rules: Seq<Rule>) -> bool {
     forall|i:int| 0 <= i < rules.len() ==> known_mode(#[trigger] rules[i].on@)
 }
 
+proof fn advance_borrowed_sequence<T>(remaining: Seq<&T>, original: Seq<T>, i: int)
+    requires 0 <= i < original.len(), remaining.len() == original.len() - i,
+        remaining.unref() == original.skip(i),
+    ensures *remaining[0] == original[i], remaining.drop_first().unref() == original.skip(i + 1),
+{
+    assert(remaining.unref()[0] == original[i]);
+    assert(remaining.drop_first().unref() =~= original.skip(i + 1)) by {
+        assert forall|j: int| 0 <= j < remaining.len() - 1 implies
+            remaining.drop_first().unref()[j] == original.skip(i + 1)[j] by {
+            assert(remaining.unref()[j + 1] == original[i + j + 1]);
+        }
+    }
+}
+
 pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> (r:Result<(),&'static str>)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires btree_map_wf(surfaces), vstd::laws_cmp::obeys_cmp::<String>(),
     ensures match r {
         Ok(()) => valid_surfaces(surfaces@) && valid_modes(rules@),
         Err(e) => if valid_surfaces(surfaces@) {
@@ -618,17 +662,20 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
     },
 {
     let mut values=surfaces.values();
-    let ghost sequence=values@.1;
+    let ghost sequence=vstd::std_specs::btree::into_iter_values(values);
+    let ghost mut consumed: int = 0;
     loop
-        invariant 0<=values@.0<=sequence.len(), values@.1 == sequence, sequence.to_set() == surfaces@.values(),
-             forall|i:int| 0<=i<values@.0 ==> known_surface(#[trigger] sequence[i]@),
+        invariant 0<=consumed<=sequence.len(), values.remaining().len() == sequence.len() - consumed,
+             values.remaining().unref() == sequence.skip(consumed), sequence.to_set() == surfaces@.values(),
+             forall|i:int| 0<=i<consumed ==> known_surface(#[trigger] sequence[i]@),
         ensures valid_surfaces(surfaces@),
-        decreases sequence.len()-values@.0,
+        decreases sequence.len()-consumed,
     {
-        let ghost previous=values@.0;
+        let ghost remaining = values.remaining();
         let value=match values.next() {
             Some(v)=>v,
             None=>{
+                assert(consumed == sequence.len());
                 assert forall|v:String| #[trigger] surfaces@.values().contains(v) implies known_surface(v@) by {
                     assert(sequence.contains(v));
                     let j=choose|j:int| 0<=j<sequence.len() && sequence[j]==v;
@@ -637,8 +684,14 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
                 break
             }
         };
+        proof {
+            assert(remaining.len() > 0);
+            assert(consumed < sequence.len());
+            advance_borrowed_sequence(remaining, sequence, consumed);
+            assert(sequence[consumed] == *value);
+            consumed = consumed + 1;
+        }
         if !admits_surface(value.as_str()) {
-            assert(sequence[previous] == *value);
             assert(sequence.contains(*value));
             assert(surfaces@.values().contains(*value));
             assert(!valid_surfaces(surfaces@));
@@ -651,7 +704,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
         decreases rules.len()-i,
     {
         let s=rules[i].on.as_str();
-        if !(<&str>::exec_eq(s,"add-modify-delete") || <&str>::exec_eq(s,"modify-delete-existing")) {
+        if !(s == "add-modify-delete" || s == "modify-delete-existing") {
             assert(!known_mode(rules@[i as int].on@));
             return Err("E_SEMANTIC_INPUT: unknown semantic change mode");
         }
@@ -663,7 +716,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
 pub fn impact_schema(actual: Option<&str>) -> (valid:bool)
     ensures valid == match actual {Some(s)=>s@=="chrono-filemap-impact/v6"@, None=>false},
 {
-    match actual { Some(s)=><&str>::exec_eq(s,"chrono-filemap-impact/v6"), None=>false }
+    match actual { Some(s)=>s == "chrono-filemap-impact/v6", None=>false }
 }
 
 pub open spec fn same_text(a: Option<String>, b: Option<String>) -> bool {
@@ -679,7 +732,7 @@ fn same_optional(a: &Option<String>, b: &Option<String>) -> (same: bool)
 {
     match (a,b) {
         (None,None) => true,
-        (Some(x),Some(y)) => <&str>::exec_eq(x.as_str(), y.as_str()),
+        (Some(x),Some(y)) => x.as_str() == y.as_str(),
         _ => false,
     }
 }
@@ -701,7 +754,7 @@ pub fn same_delta(a: &[Delta], b: &[Delta]) -> (same:bool)
         decreases a.len()-i,
     {
         let x=&a[i]; let y=&b[i];
-        if !(<&str>::exec_eq(x.kind.as_str(),y.kind.as_str()) && <&str>::exec_eq(x.path.as_str(),y.path.as_str())
+        if !(x.kind.as_str() == y.kind.as_str() && x.path.as_str() == y.path.as_str()
             && same_optional(&x.old_blob,&y.old_blob) && same_optional(&x.new_blob,&y.new_blob)
             && same_optional(&x.old_mode,&y.old_mode) && same_optional(&x.new_mode,&y.new_mode)) {
             assert(!same_row(a@[i as int],b@[i as int]));
@@ -729,9 +782,11 @@ pub fn bound_plan<'a,T>(paths:DocumentPaths<'a>, binding:&'a T, costs:&'a T) -> 
 }
 
 /// A rule on either endpoint names a document only when it selects a field.
-pub fn register_document<K: Ord>(named: &mut BTreeSet<K>, path: K, pointers: usize)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures named@ == if pointers > 0 { old(named)@.insert(path) } else { old(named)@ },
+pub fn register_document<K: Ord + DeepView>(named: &mut BTreeSet<K>, path: K, pointers: usize)
+    requires btree_set_inv(old(named)), obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+    ensures btree_set_inv(final(named)), final(named).deep_view() == if pointers > 0 {
+        old(named).deep_view().insert(path.deep_view())
+    } else { old(named).deep_view() },
 {
     if pointers != 0 {
         named.insert(path);
@@ -739,18 +794,19 @@ pub fn register_document<K: Ord>(named: &mut BTreeSet<K>, path: K, pointers: usi
 }
 
 /// Accumulate exactly the existing endpoints of a named changed document.
-pub fn select_document<K: Ord + Copy>(
+pub fn select_document<K: Ord + Copy + DeepView>(
     named: &BTreeSet<K>, before: &mut BTreeSet<K>, after: &mut BTreeSet<K>,
     path: K, old_blob: bool, new_blob: bool,
 )
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures
-        before@ == if named@.contains(path) && old_blob {
-            old(before)@.insert(path)
-        } else { old(before)@ },
-        after@ == if named@.contains(path) && new_blob {
-            old(after)@.insert(path)
-        } else { old(after)@ },
+    requires btree_set_inv(named), btree_set_inv(old(before)), btree_set_inv(old(after)),
+        obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+    ensures btree_set_inv(final(before)), btree_set_inv(final(after)),
+        final(before).deep_view() == if named.deep_view().contains(path.deep_view()) && old_blob {
+            old(before).deep_view().insert(path.deep_view())
+        } else { old(before).deep_view() },
+        final(after).deep_view() == if named.deep_view().contains(path.deep_view()) && new_blob {
+            old(after).deep_view().insert(path.deep_view())
+        } else { old(after).deep_view() },
 {
     if named.contains(&path) {
         if old_blob { before.insert(path); }
@@ -796,16 +852,82 @@ pub enum ArrayForm<K,T> {
     Rows((&'static str,BTreeMap<K,T>)),
 }
 
+pub open spec fn key_views<K: DeepView>(keys: Seq<K>) -> Seq<K::V> {
+    keys.map_values(|k: K| k.deep_view())
+}
+
+/// Project keys to their comparison identity while retaining the exact values.
+pub open spec fn keyed_entries<K: DeepView, V>(entries: Map<K, V>) -> Map<K::V, V> {
+    Map::new(entries.dom().map(|k: K| k.deep_view()), |id: K::V| {
+        let key = choose|k: K| #[trigger] entries.contains_key(k) && k.deep_view() == id;
+        entries[key]
+    })
+}
+
+pub proof fn keyed_entry<K: Ord + DeepView, V>(entries: &BTreeMap<K, V>, k: K)
+    requires btree_map_inv(entries), obeys_cmp_deep_eq::<K>(), entries@.contains_key(k),
+    ensures keyed_entries(entries@).contains_key(k.deep_view()),
+        keyed_entries(entries@)[k.deep_view()] == entries@[k],
+{
+    let map = entries@;
+    let id = k.deep_view();
+    map.dom().lemma_map_contains(|key: K| key.deep_view(), id);
+    let stored = choose|key: K| #[trigger] map.contains_key(key) && key.deep_view() == id;
+    assert(stored.cmp_spec(&k) is Equal);
+    assert(stored == k);
+}
+
+pub proof fn keyed_insert<K: Ord + DeepView, V>(
+    before: &BTreeMap<K, V>, after: &BTreeMap<K, V>, key: K, value: V, replaced: Option<V>,
+)
+    requires btree_map_inv(before), obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+        btree_map_insert_ensures(before, after, key, value, replaced),
+    ensures btree_map_inv(after),
+        keyed_entries(after@) == keyed_entries(before@).insert(key.deep_view(), value),
+        replaced.is_some() == keyed_entries(before@).contains_key(key.deep_view()),
+{
+    broadcast use Set::lemma_map_contains;
+    let stored = match replaced {
+        Some(old) => choose|k: K| #[trigger] before@.contains_key(k) && key.cmp_spec(&k) is Equal
+            && before@[k] == old && after@ == before@.insert(k, value),
+        None => key,
+    };
+    assert(stored.deep_view() == key.deep_view());
+    assert(after@ == before@.insert(stored, value));
+    if replaced.is_some() {
+        keyed_entry(before, stored);
+    } else if keyed_entries(before@).contains_key(key.deep_view()) {
+        let k = choose|k: K| #[trigger] before@.contains_key(k) && k.deep_view() == key.deep_view();
+        assert(key.cmp_spec(&k) is Equal);
+        assert(false);
+    }
+    keyed_entry(after, stored);
+    assert_maps_equal!(keyed_entries(after@), keyed_entries(before@).insert(key.deep_view(), value), id => {
+        if id != key.deep_view() {
+            if keyed_entries(after@).contains_key(id) {
+                let k = choose|k: K| #[trigger] after@.contains_key(k) && k.deep_view() == id;
+                keyed_entry(after, k);
+                keyed_entry(before, k);
+            }
+            if keyed_entries(before@).contains_key(id) {
+                let k = choose|k: K| #[trigger] before@.contains_key(k) && k.deep_view() == id;
+                keyed_entry(before, k);
+                keyed_entry(after, k);
+            }
+        }
+    });
+}
+
 /// Row identities come from the same input array. Keep positional results for
 /// ordinary arrays and associate each stable identity with its exact value.
-pub fn array_form<K:Ord,T>(ids:Option<Vec<K>>, values:Vec<T>) -> (out:ArrayForm<K,T>)
-    requires ids matches Some(keys) ==> keys.len()==values.len() && keys@.no_duplicates(),
-        vstd::laws_cmp::obeys_cmp::<K>(),
+pub fn array_form<K: Ord + DeepView, T>(ids: Option<Vec<K>>, values: Vec<T>) -> (out: ArrayForm<K,T>)
+    requires ids matches Some(keys) ==> keys.len()==values.len() && key_views(keys@).no_duplicates()
+        && obeys_cmp::<K>() && obeys_cmp_deep_eq::<K>(),
     ensures match (ids,out) {
         (None,ArrayForm::Array((tag,items))) => tag@=="array"@ && items@==values@,
         (Some(keys),ArrayForm::Rows((tag,map))) =>
-            tag@=="rows"@ && map@.dom()==keys@.to_set()
-            && forall|i:int| 0<=i<keys.len() ==> map@[keys@[i]]==#[trigger] values@[i],
+            tag@=="rows"@ && btree_map_inv(&map) && keyed_entries(map@).dom()==key_views(keys@).to_set()
+            && forall|i:int| 0<=i<keys.len() ==> keyed_entries(map@)[keys@[i].deep_view()]==#[trigger] values@[i],
         _=>false,
     },
 {
@@ -818,22 +940,42 @@ pub fn array_form<K:Ord,T>(ids:Option<Vec<K>>, values:Vec<T>) -> (out:ArrayForm<
     let mut values=values.into_iter();
     let mut i=0;
     while i<count
-        invariant count==all_keys.len(), i<=all_keys.len(), all_keys.no_duplicates(), all_keys.len()==all_values.len(),
-            keys@==(i as int,all_keys),values@==(i as int,all_values),
-            vstd::laws_cmp::obeys_cmp::<K>(),
-            forall|k:K| #[trigger] map@.contains_key(k) == (exists|j:int| 0<=j<i && #[trigger] all_keys[j]==k),
-            forall|j:int| 0<=j<i ==> map@[all_keys[j]] == #[trigger] all_values[j],
+        invariant btree_map_inv(&map), count==all_keys.len(), i<=all_keys.len(), key_views(all_keys).no_duplicates(), all_keys.len()==all_values.len(),
+            keys.remaining()==all_keys.skip(i as int),values.remaining()==all_values.skip(i as int),
+            obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+            forall|k:K::V| #[trigger] keyed_entries(map@).contains_key(k)
+                == (exists|j:int| 0<=j<i && #[trigger] all_keys[j].deep_view()==k),
+            forall|j:int| 0<=j<i ==> keyed_entries(map@)[all_keys[j].deep_view()] == #[trigger] all_values[j],
         decreases all_keys.len()-i,
     {
         let key=keys.next().unwrap();
         let value=values.next().unwrap();
-        map.insert(key,value);
-        assert forall|k:K| #[trigger] map@.contains_key(k)==(exists|j:int| 0<=j<i+1 && #[trigger] all_keys[j]==k) by {
-            if k==all_keys[i as int] {assert(all_keys[i as int]==k);}
+        proof { assert(keys.remaining() =~= all_keys.skip(i+1)); assert(values.remaining() =~= all_values.skip(i+1)); }
+        let ghost before = map;
+        let _replaced = map.insert(key,value);
+        proof { keyed_insert(&before, &map, key, value, _replaced); }
+        assert forall|k:K::V| #[trigger] keyed_entries(map@).contains_key(k)
+            == (exists|j:int| 0<=j<i+1 && #[trigger] all_keys[j].deep_view()==k) by {
+            if k==key.deep_view() { assert(all_keys[i as int].deep_view()==k); }
+        }
+        assert forall|j:int| 0<=j<i+1 implies keyed_entries(map@)[all_keys[j].deep_view()] == #[trigger] all_values[j] by {
+            if j<i { assert(key_views(all_keys)[j] != key_views(all_keys)[i as int]); }
         }
         i+=1;
     }
-    assert(map@.dom() =~= all_keys.to_set());
+    assert(keyed_entries(map@).dom() =~= key_views(all_keys).to_set()) by {
+        let ids = key_views(all_keys);
+        assert forall|id: K::V| keyed_entries(map@).contains_key(id) == #[trigger] ids.contains(id) by {
+            if ids.contains(id) {
+                let j = choose|j: int| 0 <= j < ids.len() && ids[j] == id;
+                assert(all_keys[j].deep_view() == id);
+            }
+            if keyed_entries(map@).contains_key(id) {
+                let j = choose|j: int| 0 <= j < i && #[trigger] all_keys[j].deep_view() == id;
+                assert(ids[j] == id);
+            }
+        }
+    }
     ArrayForm::Rows(("rows",map))
 }
 
@@ -842,22 +984,24 @@ pub fn array_form<K:Ord,T>(ids:Option<Vec<K>>, values:Vec<T>) -> (out:ArrayForm<
 pub fn row_keys<E,R,D>(n:usize, render:R, duplicate:D) -> (out:Result<Vec<String>,E>)
     where R:Fn(usize)->Result<String,E>, D:FnOnce(&String)->E,
     requires forall|i:usize| i<n ==> render.requires((i,)), forall|s:&String| duplicate.requires((s,)),
-        vstd::laws_cmp::obeys_cmp::<String>(),
+        obeys_cmp::<String>(),
     ensures match out {
-        Ok(keys) => keys@.no_duplicates() && processed(render,keys@,n as int),
-        Err(e) => exists|i:usize, prefix:Seq<String>| i<n && prefix.no_duplicates()
+        Ok(keys) => key_views(keys@).no_duplicates() && processed(render,keys@,n as int),
+        Err(e) => exists|i:usize, prefix:Seq<String>| i<n && key_views(prefix).no_duplicates()
             && #[trigger] processed(render,prefix,i as int) && (
                 render.ensures((i,),Err::<String,E>(e))
                 || exists|s:String| #[trigger] render.ensures((i,),Ok::<String,E>(s))
-                    && prefix.contains(s) && duplicate.ensures((&s,),e)),
+                    && key_views(prefix).contains(s@) && duplicate.ensures((&s,),e)),
     },
 {
+    proof { cmp_eq_agrees_with_eq_spec::<String>(); }
     let mut keys:Vec<String>=Vec::new();
     let mut seen=BTreeSet::new();
     let mut i=0;
     while i<n
-        invariant i<=n, processed(render,keys@,i as int), keys@.no_duplicates(), seen@==keys@.to_set(),
-            vstd::laws_cmp::obeys_cmp::<String>(), forall|k:usize| k<n ==> render.requires((k,)),
+        invariant i<=n, processed(render,keys@,i as int), key_views(keys@).no_duplicates(),
+            btree_set_inv(&seen), seen.deep_view()==key_views(keys@).to_set(),
+            obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(), forall|k:usize| k<n ==> render.requires((k,)),
             forall|s:&String| duplicate.requires((s,)),
         decreases n-i,
     {
@@ -866,28 +1010,16 @@ pub fn row_keys<E,R,D>(n:usize, render:R, duplicate:D) -> (out:Result<Vec<String
             Err(e)=>{assert(processed(render,keys@,i as int)); return Err(e)},
         };
         if !new_row(&mut seen,key.clone()) {
-            assert(keys@.contains(key));
+            assert(key_views(keys@).contains(key@));
             let e=duplicate(&key);
             assert(processed(render,keys@,i as int));
             return Err(e);
         }
-        assert(!keys@.contains(key));
+        assert(!key_views(keys@).contains(key@));
         let ghost prior=keys@;
         keys.push(key);
-        assert(keys@.to_set() =~= prior.to_set().insert(key)) by {
-            assert forall|item:String| #[trigger] keys@.to_set().contains(item) == (prior.contains(item)||item==key) by {
-                if keys@.contains(item) {
-                    let j=choose|j:int| 0<=j<keys.len() && keys@[j]==item;
-                    if j<prior.len() {assert(prior[j]==item);}
-                }
-                if prior.contains(item) {
-                    let j=choose|j:int| 0<=j<prior.len() && prior[j]==item;
-                    assert(keys@[j]==item);
-                    assert(keys@.contains(item));
-                }
-                if item==key {assert(keys@[i as int]==item);assert(keys@.contains(item));}
-            }
-        }
+        assert(key_views(keys@) =~= key_views(prior).push(key@));
+        proof { key_views(prior).lemma_push_to_set_commute(key@); }
 
         i+=1;
     }
@@ -953,43 +1085,61 @@ pub fn difference<'a,K,V,F>(key:&'a K, before:Option<&'a V>, after:Option<&'a V>
 
 /// Include every identity from both selections exactly once. The native BTreeSet
 /// iterator supplies its standard total order to classify-v1 and report-v1.
-pub fn selection_keys<'a,K:Ord,V>(before:&'a BTreeMap<K,V>,after:&'a BTreeMap<K,V>)
-    -> (keys:BTreeSet<&'a K>)
-    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp::<&K>(),
-    ensures forall|key:&K| #[trigger] keys@.contains(key) == (before@.contains_key(*key)||after@.contains_key(*key)),
+pub fn selection_keys<'a, K: Ord + DeepView, V>(
+    before: &'a BTreeMap<K, V>, after: &'a BTreeMap<K, V>,
+) -> (keys: BTreeSet<&'a K>)
+    requires btree_map_wf(before), btree_map_wf(after), obeys_cmp::<K>(), obeys_cmp_deep_eq::<&K>(),
+    ensures btree_set_inv(&keys),
+        keys.deep_view() =~= keyed_entries(before@).dom().union(keyed_entries(after@).dom()),
 {
-    let mut keys=BTreeSet::new();
-    add_keys(&mut keys,before);
-    add_keys(&mut keys,after);
+    let mut keys = BTreeSet::new();
+    add_keys(&mut keys, before);
+    add_keys(&mut keys, after);
     keys
 }
 
-fn add_keys<'a,K:Ord,V>(out:&mut BTreeSet<&'a K>,source:&'a BTreeMap<K,V>)
-    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp::<&K>(),
-    ensures forall|key:&K| #[trigger] out@.contains(key)==(old(out)@.contains(key)||source@.contains_key(*key)),
+fn add_keys<'a, K: Ord + DeepView, V>(out: &mut BTreeSet<&'a K>, source: &'a BTreeMap<K, V>)
+    requires btree_map_wf(source), btree_set_inv(old(out)), obeys_cmp::<K>(), obeys_cmp_deep_eq::<&K>(),
+    ensures btree_set_inv(final(out)),
+        final(out).deep_view() =~= old(out).deep_view().union(keyed_entries(source@).dom()),
 {
-    let mut iter=source.keys();
-    let ghost declared=iter@.1;
+    let mut iter = source.keys();
+    let ghost declared = vstd::std_specs::btree::into_iter_keys(iter);
+    let ghost identities = key_views(declared);
+    proof { declared.lemma_to_set_map_commutes(|k: K| k.deep_view()); }
+    let ghost mut consumed: int = 0;
     loop
-        invariant iter@.1==declared, 0<=iter@.0<=declared.len(), declared.to_set()==source@.dom(),
-            vstd::laws_cmp::obeys_cmp::<&K>(),
-            forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k) ||
-                    exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k),
-        ensures forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k)||source@.contains_key(*k)),
-        decreases declared.len()-iter@.0,
+        invariant btree_set_inv(out), iter.remaining().len() == declared.len() - consumed,
+            iter.remaining().unref() == declared.skip(consumed), 0 <= consumed <= declared.len(),
+            identities == key_views(declared), identities.to_set() == keyed_entries(source@).dom(),
+            obeys_cmp::<K>(), obeys_cmp_deep_eq::<&K>(),
+            forall|id: K::V| #[trigger] out.deep_view().contains(id) == (old(out).deep_view().contains(id) ||
+                exists|i: int| 0 <= i < consumed && #[trigger] identities[i] == id),
+        ensures out.deep_view() =~= old(out).deep_view().union(keyed_entries(source@).dom()),
+        decreases declared.len() - consumed,
     {
-        let ghost previous=iter@.0;
-        let key=match iter.next() {Some(k)=>k,None=>{
-            assert forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k)||source@.contains_key(*k)) by {
-                if source@.contains_key(*k) { assert(declared.contains(*k)); }
-                if exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k { assert(declared.contains(*k)); }
+        let ghost previous = consumed;
+        let ghost remaining = iter.remaining();
+        let key = match iter.next() {
+            Some(k) => k,
+            None => {
+                assert(consumed == declared.len());
+                assert(identities.len() == consumed);
+                assert(out.deep_view() =~= old(out).deep_view().union(identities.to_set()));
+                break;
             }
-            break;
-        }};
+        };
+        proof {
+            assert(remaining.len() > 0);
+            assert(consumed < declared.len());
+            advance_borrowed_sequence(remaining, declared, consumed);
+            assert(identities[consumed] == key.deep_view());
+            consumed = consumed + 1;
+        }
         out.insert(key);
-        assert forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k) ||
-                exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k) by {
-            if k==key { assert(declared[previous]==*k); }
+        assert forall|id: K::V| #[trigger] out.deep_view().contains(id) == (old(out).deep_view().contains(id)
+                || exists|i: int| 0 <= i < consumed && #[trigger] identities[i] == id) by {
+            if id == key.deep_view() { assert(identities[previous] == id); }
         }
     }
 }
@@ -1002,7 +1152,7 @@ pub trait ObjectCursor<'a,V:'a>: Sized {
         ensures match entry {
             None => old(self).remaining().len()==0,
             Some(pair) => old(self).remaining().len()>0 && pair == old(self).remaining()[0]
-                && self.remaining()==old(self).remaining().drop_first(),
+                && final(self).remaining()==old(self).remaining().drop_first(),
         };
 }
 
@@ -1021,13 +1171,18 @@ pub open spec fn folded<'a,V,S,E,F:Fn(&'a String,&'a V,S)->Result<S,E>>(
 
 /// Normalization walks every member; selection walks only exact or wildcard
 /// matches. Passing the state by value preserves every accepted child update.
-pub fn object_members<'a,V:'a,I,S,E,F>(source:I, token:Option<&str>, initial:S, visit:F)
+pub fn object_members<'a,V:'a,I,S,E,F>(
+    source:I, token:Option<&str>, initial:S, visit:F, Ghost(valid): Ghost<spec_fn(S) -> bool>,
+)
     -> (out:Result<S,E>)
     where I:ObjectCursor<'a,V>, F:Fn(&'a String,&'a V,S)->Result<S,E>,
-    requires forall|k:&'a String,v:&'a V,s:S| visit.requires((k,v,s)),
+    requires valid(initial),
+        forall|k:&'a String,v:&'a V,s:S| valid(s) ==> visit.requires((k,v,s)),
+        forall|k:&'a String,v:&'a V,s:S,next:S| valid(s)
+            && #[trigger] visit.ensures((k,v,s), Ok::<S,E>(next)) ==> valid(next),
     ensures match out {
         Ok(end)=>exists|states:Seq<S>| #[trigger] folded(source.remaining(),source.remaining().len() as int,token,visit,states)
-            && states[0]==initial && states.last()==end,
+            && states[0]==initial && states.last()==end && valid(end),
         Err(error)=>exists|i:int,states:Seq<S>| 0<=i<source.remaining().len()
             && #[trigger] folded(source.remaining(),i,token,visit,states) && states[0]==initial
             && accepts_object(token,source.remaining()[i].0)
@@ -1042,7 +1197,9 @@ pub fn object_members<'a,V:'a,I,S,E,F>(source:I, token:Option<&str>, initial:S, 
     loop
         invariant all==source.remaining(), 0<=index<=all.len(), cursor.remaining()==all.skip(index),
             folded(all,index,token,visit,states),states[0]==initial,states.last()==state,
-            forall|k:&'a String,v:&'a V,s:S| visit.requires((k,v,s)),
+            valid(state), forall|k:&'a String,v:&'a V,s:S| valid(s) ==> visit.requires((k,v,s)),
+            forall|k:&'a String,v:&'a V,s:S,next:S| valid(s)
+                && #[trigger] visit.ensures((k,v,s), Ok::<S,E>(next)) ==> valid(next),
         decreases all.len()-index,
     {
         let (key,child)=match cursor.next_pair() {
@@ -1117,41 +1274,43 @@ pub struct ClassifiedPaths<'a,R,P> {
     pub products:BTreeMap<&'a String,P>,
 }
 
-pub open spec fn rule_map<'a,R,P>(rows:Seq<ClassifiedPath<'a,R,P>>) -> Map<&'a String,R>
+pub open spec fn rule_map<'a,R,P>(rows:Seq<ClassifiedPath<'a,R,P>>) -> Map<Seq<char>,R>
     decreases rows.len(),
 {
     if rows.len()==0 {Map::empty()} else {
         let previous=rule_map(rows.drop_last());let row=rows.last();
-        match row.rule { Some(r)=>previous.insert(row.path,r),None=>previous }
+        match row.rule { Some(r)=>previous.insert(row.path@,r),None=>previous }
     }
 }
 
-pub open spec fn product_map<'a,R,P>(rows:Seq<ClassifiedPath<'a,R,P>>) -> Map<&'a String,P>
+pub open spec fn product_map<'a,R,P>(rows:Seq<ClassifiedPath<'a,R,P>>) -> Map<Seq<char>,P>
     decreases rows.len(),
 {
     if rows.len()==0 {Map::empty()} else {
         let previous=product_map(rows.drop_last());let row=rows.last();
-        match row.product { Some(p)=>previous.insert(row.path,p),None=>previous }
+        match row.product { Some(p)=>previous.insert(row.path@,p),None=>previous }
     }
 }
 
 /// Consume each actual DELTA row once, preserving the first diagnostic.
 pub fn classified_paths<'a,R,P,E,F>(n:usize, classify:F) -> (result:Result<ClassifiedPaths<'a,R,P>,E>)
     where F:Fn(usize)->Result<ClassifiedPath<'a,R,P>,E>,
-    requires forall|i:usize| i<n ==> classify.requires((i,)), vstd::laws_cmp::obeys_cmp::<&String>(),
+    requires forall|i:usize| i<n ==> classify.requires((i,)), obeys_cmp::<String>(),
     ensures match result {
         Ok(out) => exists|rows:Seq<ClassifiedPath<'a,R,P>>| #[trigger] processed(classify,rows,n as int)
-            && out.rules@==rule_map(rows) && out.products@==product_map(rows),
+            && keyed_entries(out.rules@)==rule_map(rows) && keyed_entries(out.products@)==product_map(rows),
         Err(e) => exists|i:usize,rows:Seq<ClassifiedPath<'a,R,P>>| i<n && #[trigger] processed(classify,rows,i as int)
             && classify.ensures((i,),Err::<ClassifiedPath<'a,R,P>,E>(e)),
     },
 {
+    proof { cmp_eq_agrees_with_eq_spec::<&String>(); }
     let mut rules=BTreeMap::new();let mut products=BTreeMap::new();
     let ghost mut rows:Seq<ClassifiedPath<'a,R,P>>=Seq::empty();
     let mut i=0;
     while i<n
-        invariant i<=n,processed(classify,rows,i as int),rules@==rule_map(rows),products@==product_map(rows),
-            forall|j:usize| j<n ==> classify.requires((j,)),vstd::laws_cmp::obeys_cmp::<&String>(),
+        invariant btree_map_inv(&rules), btree_map_inv(&products), i<=n, processed(classify,rows,i as int),
+            keyed_entries(rules@)==rule_map(rows), keyed_entries(products@)==product_map(rows),
+            forall|j:usize| j<n ==> classify.requires((j,)), obeys_cmp::<&String>(), obeys_cmp_deep_eq::<&String>(),
         decreases n-i,
     {
         let row=match classify(i) {
@@ -1159,8 +1318,16 @@ pub fn classified_paths<'a,R,P,E,F>(n:usize, classify:F) -> (result:Result<Class
         };
         let ghost extended=rows.push(row);
         assert(extended.drop_last() =~= rows);
-        if let Some(r)=row.rule {rules.insert(row.path,r);}
-        if let Some(p)=row.product {products.insert(row.path,p);}
+        if let Some(r)=row.rule {
+            let ghost before = rules;
+            let _replaced = rules.insert(row.path,r);
+            proof { keyed_insert(&before, &rules, row.path, r, _replaced); }
+        }
+        if let Some(p)=row.product {
+            let ghost before = products;
+            let _replaced = products.insert(row.path,p);
+            proof { keyed_insert(&before, &products, row.path, p, _replaced); }
+        }
         proof {rows=extended;}
         i+=1;
     }
@@ -1172,40 +1339,46 @@ pub fn documents_available(old_blob:bool, old_doc:bool, new_blob:bool, new_doc:b
 { (!old_blob || old_doc) && (!new_blob || new_doc) }
 
 pub type Pattern=(String,String,String);
+#[cfg(verus_keep_ghost)]
+pub type PatternView = (Seq<char>, Seq<char>, Seq<char>);
 
-pub open spec fn registered(rules:Seq<Rule>,n:int,p:Pattern) -> bool {
+pub open spec fn registered(rules:Seq<Rule>,n:int,p:PatternView) -> bool {
     exists|i:int,j:int| 0<=i<n && 0<=j<rules[i].pointers.len()
-        && (#[trigger] rules[i].pointers[j])==p.1 && rules[i].path==p.0 && rules[i].on==p.2
+        && (#[trigger] rules[i].pointers[j]@)==p.1 && rules[i].path@==p.0 && rules[i].on@==p.2
 }
 
 fn add_patterns(out:&mut BTreeSet<Pattern>,rules:&[Rule])
-    requires vstd::laws_cmp::obeys_cmp::<Pattern>(),
-    ensures forall|p:Pattern| #[trigger] out@.contains(p)==(old(out)@.contains(p)||registered(rules@,rules.len() as int,p)),
+    requires btree_set_inv(old(out)), obeys_cmp::<Pattern>(),
+    ensures btree_set_inv(final(out)), forall|p:PatternView| #[trigger] final(out).deep_view().contains(p)
+        == (old(out).deep_view().contains(p)||registered(rules@,rules.len() as int,p)),
 {
+    proof { cmp_eq_agrees_with_eq_spec::<Pattern>(); }
     let mut i=0;
     while i<rules.len()
-        invariant i<=rules.len(),vstd::laws_cmp::obeys_cmp::<Pattern>(),forall|p:Pattern| #[trigger] out@.contains(p)==(old(out)@.contains(p)||registered(rules@,i as int,p)),
+        invariant btree_set_inv(out), i<=rules.len(), obeys_cmp::<Pattern>(), obeys_cmp_deep_eq::<Pattern>(),
+            forall|p:PatternView| #[trigger] out.deep_view().contains(p)==(old(out).deep_view().contains(p)||registered(rules@,i as int,p)),
         decreases rules.len()-i,
     {
         let r=&rules[i];
-        let ghost before=out@;
+        let ghost before=out.deep_view();
         let mut j=0;
         while j<r.pointers.len()
-            invariant j<=r.pointers.len(),vstd::laws_cmp::obeys_cmp::<Pattern>(),
-                forall|p:Pattern| #[trigger] out@.contains(p)==(before.contains(p) ||
-                    (p.0==r.path && p.2==r.on && exists|k:int| 0<=k<j && #[trigger] r.pointers[k]==p.1)),
+            invariant btree_set_inv(out), j<=r.pointers.len(), obeys_cmp::<Pattern>(), obeys_cmp_deep_eq::<Pattern>(),
+                forall|p:PatternView| #[trigger] out.deep_view().contains(p)==(before.contains(p) ||
+                    (p.0==r.path@ && p.2==r.on@ && exists|k:int| 0<=k<j && #[trigger] r.pointers[k]@==p.1)),
             decreases r.pointers.len()-j,
         {
             out.insert((r.path.clone(),r.pointers[j].clone(),r.on.clone()));
-            assert forall|p:Pattern| #[trigger] out@.contains(p)==(before.contains(p) ||
-                (p.0==r.path && p.2==r.on && exists|k:int| 0<=k<j+1 && #[trigger] r.pointers[k]==p.1)) by {
-                if p.1==r.pointers[j as int] { assert(r.pointers[j as int]==p.1); }
+            assert forall|p:PatternView| #[trigger] out.deep_view().contains(p)==(before.contains(p) ||
+                (p.0==r.path@ && p.2==r.on@ && exists|k:int| 0<=k<j+1 && #[trigger] r.pointers[k]@==p.1)) by {
+                if p.1==r.pointers[j as int]@ { assert(r.pointers[j as int]@==p.1); }
             }
             j+=1;
         }
-        assert forall|p:Pattern| #[trigger] out@.contains(p)==(old(out)@.contains(p)||registered(rules@,i+1,p)) by {
-            if p.0==r.path && p.2==r.on && exists|k:int| 0<=k<j && #[trigger] r.pointers[k]==p.1 {
-                let k=choose|k:int| 0<=k<j && #[trigger] r.pointers[k]==p.1;assert(rules@[i as int].pointers[k]==p.1);
+        assert forall|p:PatternView| #[trigger] out.deep_view().contains(p)==(old(out).deep_view().contains(p)||registered(rules@,i+1,p)) by {
+            if p.0==r.path@ && p.2==r.on@ && exists|k:int| 0<=k<j && #[trigger] r.pointers[k]@==p.1 {
+                let k=choose|k:int| 0<=k<j && #[trigger] r.pointers[k]@==p.1;
+                assert(rules@[i as int].pointers[k]@==p.1);
             }
         }
         i+=1;
@@ -1213,27 +1386,34 @@ fn add_patterns(out:&mut BTreeSet<Pattern>,rules:&[Rule])
 }
 
 pub fn patterns(before:&[Rule],after:&[Rule]) -> (out:BTreeSet<Pattern>)
-    requires vstd::laws_cmp::obeys_cmp::<Pattern>(),
-    ensures forall|p:Pattern| #[trigger] out@.contains(p) == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
+    requires obeys_cmp::<String>(),
+    ensures forall|p:PatternView| #[trigger] out.deep_view().contains(p)
+        == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
 {
     let mut set=BTreeSet::new();add_patterns(&mut set,before);add_patterns(&mut set,after);set
 }
 
-pub fn new_row<K: Ord>(seen: &mut BTreeSet<K>, id: K) -> (fresh: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures fresh == !old(seen)@.contains(id), seen@ == old(seen)@.insert(id),
+pub fn new_row<K: Ord + DeepView>(seen: &mut BTreeSet<K>, id: K) -> (fresh: bool)
+    requires btree_set_inv(old(seen)), obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+    ensures btree_set_inv(final(seen)), fresh == !old(seen).deep_view().contains(id.deep_view()),
+        final(seen).deep_view() == old(seen).deep_view().insert(id.deep_view()),
 { seen.insert(id) }
 
-pub fn record_selection<K: Ord,V>(entries: &mut BTreeMap<K,V>, id: K, value: V)
+pub fn record_selection<K: Ord + DeepView, V>(entries: &mut BTreeMap<K, V>, id: K, value: V)
     -> (result: Result<(), &'static str>)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures entries@ == old(entries)@.insert(id,value),
+    requires btree_map_inv(old(entries)), obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+    ensures btree_map_inv(final(entries)),
+        keyed_entries(final(entries)@) == keyed_entries(old(entries)@).insert(id.deep_view(), value),
         match result {
-            Ok(()) => !old(entries)@.contains_key(id),
-            Err(e) => old(entries)@.contains_key(id) && e@ == "E_SEMANTIC_IDENTITY: ambiguous selection"@,
+            Ok(()) => !keyed_entries(old(entries)@).contains_key(id.deep_view()),
+            Err(e) => keyed_entries(old(entries)@).contains_key(id.deep_view())
+                && e@ == "E_SEMANTIC_IDENTITY: ambiguous selection"@,
         },
 {
-    if entries.insert(id,value).is_some() { Err("E_SEMANTIC_IDENTITY: ambiguous selection") } else { Ok(()) }
+    let ghost before = *entries;
+    let replaced = entries.insert(id, value);
+    proof { keyed_insert(&before, entries, id, value, replaced); }
+    if replaced.is_some() { Err("E_SEMANTIC_IDENTITY: ambiguous selection") } else { Ok(()) }
 }
 
 pub struct Surfaces {
@@ -1263,9 +1443,9 @@ fn one(surface: Option<&str>) -> (out: Surfaces)
     match surface {
         None => Surfaces { whole_rule: false, product: false },
         Some(label) => Surfaces {
-            whole_rule: <&str>::exec_eq(label, "judge-policy")
-                || <&str>::exec_eq(label, "judge-implementation"),
-            product: <&str>::exec_eq(label, "product") || <&str>::exec_eq(label, "test"),
+            whole_rule: label == "judge-policy"
+                || label == "judge-implementation",
+            product: label == "product" || label == "test",
         },
     }
 }
@@ -1305,9 +1485,7 @@ pub fn report_finding<'a, T>(rules: &'a [T], products: &'a [T])
             None => out.0@ == "pass"@,
             Some(refs) => {
                 &&& out.0@ == "warn"@
-                &&& refs.len() == rules.len() + products.len()
-                &&& forall|i:int| 0 <= i < rules.len() ==> *(#[trigger] refs[i]) == rules[i]
-                &&& forall|i:int| 0 <= i < products.len() ==> *(#[trigger] refs[rules.len()+i]) == products[i]
+                &&& refs@.unref() == rules@ + products@
             },
         },
 {
@@ -1317,7 +1495,7 @@ pub fn report_finding<'a, T>(rules: &'a [T], products: &'a [T])
     while i < rules.len()
         invariant
             i <= rules.len(), refs.len() == i,
-            forall|j:int| 0 <= j < i ==> *(#[trigger] refs[j]) == rules[j],
+            forall|j:int| 0 <= j < i ==> *(#[trigger] refs@[j]) == rules@[j],
         decreases rules.len() - i,
     {
         refs.push(&rules[i]);
@@ -1327,12 +1505,18 @@ pub fn report_finding<'a, T>(rules: &'a [T], products: &'a [T])
     while i < products.len()
         invariant
             i <= products.len(), refs.len() == rules.len() + i,
-            forall|j:int| 0 <= j < rules.len() ==> *(#[trigger] refs[j]) == rules[j],
-            forall|j:int| 0 <= j < i ==> *(#[trigger] refs[rules.len()+j]) == products[j],
+            forall|j:int| 0 <= j < rules.len() ==> *(#[trigger] refs@[j]) == rules@[j],
+            forall|j:int| 0 <= j < i ==> *(#[trigger] refs@[rules.len()+j]) == products@[j],
         decreases products.len() - i,
     {
         refs.push(&products[i]);
         i += 1;
+    }
+    assert(refs@.unref() =~= rules@ + products@) by {
+        assert forall|j: int| 0 <= j < refs.len() implies refs@.unref()[j] == (rules@ + products@)[j] by {
+            if j < rules.len() { assert(*refs@[j] == rules@[j]); }
+            else { assert(*refs@[rules.len() + (j - rules.len())] == products@[j - rules.len()]); }
+        }
     }
     ("warn", Some(refs))
 }
@@ -1369,9 +1553,7 @@ pub fn report_envelope<'a,T,R,M>(rules:&'a [T], products:&'a [T], changes:&'a R,
             &&& out.status@=="warn"@ && out.findings.len()==1
             &&& item.code@==code@ && item.level@=="warning"@ && message.ensures((),item.message)
             &&& item.causes@[0]@=="/outputs/rule_changes"@
-            &&& item.delta_refs.len()==rules.len()+products.len()
-            &&& forall|i:int| 0<=i<rules.len() ==> *(#[trigger] item.delta_refs[i])==rules@[i]
-            &&& forall|i:int| 0<=i<products.len() ==> *(#[trigger] item.delta_refs[rules.len()+i])==products@[i]
+            &&& item.delta_refs@.unref() == rules@ + products@
         },
 {
     let (status,refs)=report_finding(rules,products);
@@ -1388,7 +1570,7 @@ pub fn cost_report_shape(schema: Option<&str>, before_object: bool, after_object
     }),
 {
     match schema {
-        Some(value) => <&str>::exec_eq(value, "chrono-costs/v1") && before_object && after_object,
+        Some(value) => value == "chrono-costs/v1" && before_object && after_object,
         None => false,
     }
 }
@@ -1470,7 +1652,7 @@ pub fn fields_for_path<'a,T,V,E,F,M>(ps:&[Pattern],path:&String,a:Option<&'a V>,
     {
         let p=&ps[i];
         let ghost mut batch:Vec<T>;
-        if <&str>::exec_eq(p.0.as_str(),path.as_str()) {
+        if p.0.as_str() == path.as_str() {
             assert(ps@[i as int].0@==path@);
             if !valid {let e=missing(path);assert(missing.ensures((path,),e));assert(visited_patterns(ps@,i as int,path,a,b,ow,nw,valid,visit,batches));return Err(e)}
             let mut next=match visit(a,b,&p.1,&p.2,ow,nw) {
@@ -1619,12 +1801,40 @@ pub fn changed_items<K,T,F>(keys:&[K], project:F)->(out:Vec<T>)
 pub open spec fn projected<K,T,F:Fn(&K)->Option<T>>(keys:Seq<K>,n:int,project:F,items:Seq<Option<T>>)->bool {
     items.len()==n && forall|j:int| 0<=j<n ==> project.ensures((&keys[j],),#[trigger] items[j])
 }
+pub open spec fn document_entry<'a, K: DeepView, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option<&'a V> {
+    let entries = keyed_entries(map@);
+    if entries.contains_key(key.deep_view()) { Some(&entries[key.deep_view()]) } else { None }
+}
+
+pub fn get_keyed<'a, K: Ord + DeepView, V>(map: &'a BTreeMap<K, V>, key: &K) -> (out: Option<&'a V>)
+    requires btree_map_inv(map), obeys_cmp::<K>(), obeys_cmp_deep_eq::<K>(),
+    ensures out == document_entry(map, key),
+{
+    let found = map.get(key);
+    proof {
+        broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec, Set::lemma_map_contains;
+        let entries = keyed_entries(map@);
+        if let Some(v) = found {
+            let k = choose|k: K| #[trigger] map@.contains_key(k) && key.cmp_spec(&k) is Equal
+                && map@[k] == *v;
+            keyed_entry(map, k);
+        } else if entries.contains_key(key.deep_view()) {
+            let k = choose|k: K| #[trigger] map@.contains_key(k) && k.deep_view() == key.deep_view();
+            assert(key.cmp_spec(&k) is Equal);
+            assert(false);
+        }
+    }
+    found
+}
+
 pub fn document_pair<'a,V>(before:&'a BTreeMap<String,V>,after:&'a BTreeMap<String,V>,path:&String)
     -> (out:(Option<&'a V>,Option<&'a V>))
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
-    ensures match out.0 {Some(v)=>before@.contains_key(*path) && *v==before@[*path],None=>!before@.contains_key(*path)},
-        match out.1 {Some(v)=>after@.contains_key(*path) && *v==after@[*path],None=>!after@.contains_key(*path)},
-{ (before.get(path),after.get(path)) }
+    requires btree_map_inv(before), btree_map_inv(after), obeys_cmp::<String>(),
+    ensures out.0 == document_entry(before, path), out.1 == document_entry(after, path),
+{
+    proof { cmp_eq_agrees_with_eq_spec::<String>(); }
+    (get_keyed(before, path),get_keyed(after, path))
+}
 
 pub open spec fn side_result<V,K,S,E,F:Fn(&V,bool)->Result<BTreeMap<K,S>,E>>(
     source:Option<&V>,workflow:bool,select:F,out:Result<BTreeMap<K,S>,E>,

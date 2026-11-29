@@ -827,7 +827,11 @@
           "kind": "test-execution",
           "to": "test:judge-mixed-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
     }
   ],
   "project_edges": [],

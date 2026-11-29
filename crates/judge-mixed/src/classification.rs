@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 #[cfg(verus_keep_ghost)]
 use super::{
-    ClassifiedPath, Delta, PathSurfaces, Pattern, Rule, RuleChange, document_pair,
+    ClassifiedPath, Delta, PathSurfaces, Pattern, Rule, RuleChange, document_entry, document_pair,
     documents_available, endpoints, fields_for_path, product_label, rule_label, surface_row,
     valid_modes, valid_surfaces, validate_endpoint, visited_patterns,
 };
@@ -12,7 +12,6 @@ use crate::verified_classification::{
     documents_available, endpoints, fields_for_path, surface_row, validate_endpoint,
 };
 use std::collections::BTreeMap;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -22,7 +21,7 @@ verus! {
 /// Both consumers report the first invalid endpoint in baseline, candidate order.
 pub fn validate_endpoints(base: &BTreeMap<String, String>, base_rules: &[Rule],
     candidate: &BTreeMap<String, String>, candidate_rules: &[Rule]) -> (out: Result<(), &'static str>)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::std_specs::btree::btree_map_wf(base), vstd::std_specs::btree::btree_map_wf(candidate), vstd::laws_cmp::obeys_cmp::<String>(),
     ensures
         out.is_ok() == (valid_surfaces(base@) && valid_modes(base_rules@)
             && valid_surfaces(candidate@) && valid_modes(candidate_rules@)),
@@ -50,10 +49,6 @@ pub(crate) enum PathFailure<E> {
     Semantic(E),
 }
 
-pub open spec fn entry<'a, V>(map: &'a BTreeMap<String, V>, path: &String) -> Option<&'a V> {
-    if map@.contains_key(*path) { Some(&map@[*path]) } else { None }
-}
-
 pub open spec fn rule_surface(surface: Option<&String>) -> bool {
     surface matches Some(value) && rule_label(value@)
 }
@@ -71,6 +66,8 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
 ) -> (out: Result<ClassifiedPath<'a, RuleChange<'a, T>, PathSurfaces<'a>>, PathFailure<E>>)
     where F: Fn(Option<&'d V>, Option<&'d V>, &String, &String, bool, bool) -> Result<Vec<T>, PathFailure<E>>,
     requires
+        vstd::std_specs::btree::btree_map_inv(&base.surfaces), vstd::std_specs::btree::btree_map_inv(&candidate.surfaces),
+        vstd::std_specs::btree::btree_map_inv(before), vstd::std_specs::btree::btree_map_inv(after),
         vstd::laws_cmp::obeys_cmp::<String>(),
         forall|a: Option<&'d V>, b: Option<&'d V>, p: &String, m: &String, x: bool, y: bool|
             visit.requires((a, b, p, m, x, y)),
@@ -79,10 +76,11 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
                 ==> err is Semantic,
     ensures
         (out matches Err(PathFailure::Unregistered)) ==
-            (!base.surfaces@.contains_key(delta.path) && !candidate.surfaces@.contains_key(delta.path)),
+            (document_entry(&base.surfaces, &delta.path).is_none()
+                && document_entry(&candidate.surfaces, &delta.path).is_none()),
         out matches Ok(row) ==> {
-            let old = entry(&base.surfaces, &delta.path);
-            let new = entry(&candidate.surfaces, &delta.path);
+            let old = document_entry(&base.surfaces, &delta.path);
+            let new = document_entry(&candidate.surfaces, &delta.path);
             let whole = rule_surface(old) || rule_surface(new);
             row.path == &delta.path
                 && row.product.is_some() == (product_surface(old) || product_surface(new))
@@ -95,13 +93,13 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
                     && (whole || r.semantic.len() > 0))
         },
         (out matches Err(PathFailure::MissingDocument)) ==> {
-            (delta.old_blob.is_some() && !before@.contains_key(delta.path)
-                || delta.new_blob.is_some() && !after@.contains_key(delta.path))
+            (delta.old_blob.is_some() && document_entry(before, &delta.path).is_none()
+                || delta.new_blob.is_some() && document_entry(after, &delta.path).is_none())
                 && exists|i: int| 0 <= i < patterns.len() && #[trigger] patterns@[i].0@ == delta.path@
         },
         out matches Err(PathFailure::Semantic(error)) ==> {
-            let a = entry(before, &delta.path);
-            let b = entry(after, &delta.path);
+            let a = document_entry(before, &delta.path);
+            let b = document_entry(after, &delta.path);
             let old_workflow = base.workflow@ == delta.path@;
             let new_workflow = candidate.workflow@ == delta.path@;
             (delta.old_blob.is_none() || a.is_some()) && (delta.new_blob.is_none() || b.is_some())
@@ -118,8 +116,8 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
         return Err(PathFailure::Unregistered);
     };
     let (a, b) = document_pair(before, after, path);
-    let old_workflow = <&str>::exec_eq(base.workflow.as_str(), path.as_str());
-    let new_workflow = <&str>::exec_eq(candidate.workflow.as_str(), path.as_str());
+    let old_workflow = base.workflow.as_str() == path.as_str();
+    let new_workflow = candidate.workflow.as_str() == path.as_str();
     let available = documents_available(
         delta.old_blob.is_some(), a.is_some(), delta.new_blob.is_some(), b.is_some(),
     );
@@ -130,15 +128,15 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
         patterns, path, a, b, old_workflow, new_workflow, available, visit, missing,
     );
     proof {
-        assert(old == entry(&base.surfaces, path));
-        assert(new == entry(&candidate.surfaces, path));
+        assert(old == document_entry(&base.surfaces, path));
+        assert(new == document_entry(&candidate.surfaces, path));
         assert(old.is_some() || new.is_some());
         assert(old_workflow == (base.workflow@ == path@));
         assert(new_workflow == (candidate.workflow@ == path@));
         assert(available == ((delta.old_blob.is_none() || a.is_some())
             && (delta.new_blob.is_none() || b.is_some())));
-        assert(a == entry(before, path));
-        assert(b == entry(after, path));
+        assert(a == document_entry(before, path));
+        assert(b == document_entry(after, path));
         assert(surfaces.whole_rule == (rule_surface(old) || rule_surface(new)));
         assert(surfaces.product == (product_surface(old) || product_surface(new)));
     }
