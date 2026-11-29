@@ -827,7 +827,24 @@
           "kind": "test-execution",
           "to": "test:judge-mixed-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": ".chrono-harness/ci/host_adapters.rs",
+            "operation": "verify.roadmap-adapters"
+          },
+          {
+            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
+            "operation": "verify.mixed-classification-tests"
+          },
+          {
+            "path": "crates/judge-mixed/src/verified_classification.rs",
+            "operation": "verify.mixed-classification"
+          }
+        ]
+      }
     }
   ],
   "project_edges": [],
