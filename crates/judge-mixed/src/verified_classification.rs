@@ -23,6 +23,8 @@ use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use vstd::seq::Seq;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::iter::IteratorSpec;
 use vstd::string::StringExecFns;
 
 verus! {
@@ -160,12 +162,13 @@ pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerErro
     let mut parts: Vec<Vec<char>> = Vec::new();
     let mut current: Vec<char> = Vec::new();
     let mut escaped = false;
+    let ghost mut consumed: int = 1;
     loop
-        invariant pointer@.len() > 0, pointer@[0] == '/', chars@.1 == pointer@, 1 <= chars@.0 <= pointer@.len(),
-            scanned(pointer@, chars@.0).is_some(),
-            ({ let s = scanned(pointer@, chars@.0).unwrap();
+        invariant pointer@.len() > 0, pointer@[0] == '/', chars.remaining() == pointer@.skip(consumed), 1 <= consumed <= pointer@.len(),
+            scanned(pointer@, consumed).is_some(),
+            ({ let s = scanned(pointer@, consumed).unwrap();
                s.parts == component_views(parts@) && s.current == current@ && s.escaped == escaped }),
-        decreases pointer@.len() - chars@.0,
+        decreases pointer@.len() - consumed,
     {
         let Some(c) = chars.next() else {
             if escaped { return Err(PointerError::Escape); }
@@ -174,12 +177,13 @@ pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerErro
             assert(component_views(parts@) =~= component_views(prior).push(current@));
             return Ok(parts);
         };
+        proof { consumed += 1; assert(chars.remaining() =~= pointer@.skip(consumed)); }
         if escaped {
             let decoded = match c {
                 '0' => '~',
                 '1' => '/',
                 _ => {
-                    proof { invalid_suffix(pointer@, chars@.0, pointer@.len() as int); }
+                    proof { invalid_suffix(pointer@, consumed, pointer@.len() as int); }
                     return Err(PointerError::Escape);
                 }
             };
@@ -217,31 +221,35 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
 {
     let mut out = Vec::new();
     let mut parents = parent.chars();
+    let ghost mut consumed: int = 0;
     loop
-        invariant parents@.1 == parent@, 0 <= parents@.0 <= parent@.len(),
-            out@ == parent@.take(parents@.0),
+        invariant parents.remaining() == parent@.skip(consumed), 0 <= consumed <= parent@.len(),
+            out@ == parent@.take(consumed),
         ensures out@ == parent@,
-        decreases parent@.len() - parents@.0,
+        decreases parent@.len() - consumed,
     {
         let Some(c) = parents.next() else { assert(out@ =~= parent@); break; };
+        proof { consumed += 1; assert(parents.remaining() =~= parent@.skip(consumed)); }
         out.push(c);
-        assert(out@ =~= parent@.take(parents@.0));
+        assert(out@ =~= parent@.take(consumed));
     }
     assert(out@ =~= parent@);
     out.push('/');
     let mut chars = key.chars();
+    let ghost mut consumed: int = 0;
     loop
-        invariant chars@.1 == key@, 0 <= chars@.0 <= key@.len(),
-            out@ == parent@.push('/') + escaped_prefix(key@, chars@.0),
-        decreases key@.len() - chars@.0,
+        invariant chars.remaining() == key@.skip(consumed), 0 <= consumed <= key@.len(),
+            out@ == parent@.push('/') + escaped_prefix(key@, consumed),
+        decreases key@.len() - consumed,
     {
         let Some(c) = chars.next() else { return out; };
+        proof { consumed += 1; assert(chars.remaining() =~= key@.skip(consumed)); }
         match c {
             '~' => { out.push('~'); out.push('0'); }
             '/' => { out.push('~'); out.push('1'); }
             c => out.push(c),
         }
-        assert(out@ =~= parent@.push('/') + escaped_prefix(key@, chars@.0));
+        assert(out@ =~= parent@.push('/') + escaped_prefix(key@, consumed));
     }
 }
 
@@ -617,14 +625,15 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
     },
 {
     let mut values=surfaces.values();
-    let ghost sequence=values@.1;
+    let ghost sequence=values.remaining().unref();
+    let ghost mut consumed: int = 0;
     loop
-        invariant 0<=values@.0<=sequence.len(), values@.1 == sequence, sequence.to_set() == surfaces@.values(),
-             forall|i:int| 0<=i<values@.0 ==> known_surface(#[trigger] sequence[i]@),
+        invariant 0<=consumed<=sequence.len(), values.remaining().unref() == sequence.skip(consumed), sequence.to_set() == surfaces@.values(),
+             forall|i:int| 0<=i<consumed ==> known_surface(#[trigger] sequence[i]@),
         ensures valid_surfaces(surfaces@),
-        decreases sequence.len()-values@.0,
+        decreases sequence.len()-consumed,
     {
-        let ghost previous=values@.0;
+        let ghost previous=consumed;
         let value=match values.next() {
             Some(v)=>v,
             None=>{
@@ -636,6 +645,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
                 break
             }
         };
+        proof { consumed += 1; assert(values.remaining().unref() =~= sequence.skip(consumed)); }
         if !admits_surface(value.as_str()) {
             assert(sequence[previous] == *value);
             assert(sequence.contains(*value));
@@ -818,7 +828,7 @@ pub fn array_form<K:Ord,T>(ids:Option<Vec<K>>, values:Vec<T>) -> (out:ArrayForm<
     let mut i=0;
     while i<count
         invariant count==all_keys.len(), i<=all_keys.len(), all_keys.no_duplicates(), all_keys.len()==all_values.len(),
-            keys@==(i as int,all_keys),values@==(i as int,all_values),
+            keys.remaining()==all_keys.skip(i as int),values.remaining()==all_values.skip(i as int),
             vstd::laws_cmp::obeys_cmp::<K>(),
             forall|k:K| #[trigger] map@.contains_key(k) == (exists|j:int| 0<=j<i && #[trigger] all_keys[j]==k),
             forall|j:int| 0<=j<i ==> map@[all_keys[j]] == #[trigger] all_values[j],
@@ -826,6 +836,7 @@ pub fn array_form<K:Ord,T>(ids:Option<Vec<K>>, values:Vec<T>) -> (out:ArrayForm<
     {
         let key=keys.next().unwrap();
         let value=values.next().unwrap();
+        proof { assert(keys.remaining() =~= all_keys.skip(i+1)); assert(values.remaining() =~= all_values.skip(i+1)); }
         map.insert(key,value);
         assert forall|k:K| #[trigger] map@.contains_key(k)==(exists|j:int| 0<=j<i+1 && #[trigger] all_keys[j]==k) by {
             if k==all_keys[i as int] {assert(all_keys[i as int]==k);}
@@ -968,26 +979,28 @@ fn add_keys<'a,K:Ord,V>(out:&mut BTreeSet<&'a K>,source:&'a BTreeMap<K,V>)
     ensures forall|key:&K| #[trigger] out@.contains(key)==(old(out)@.contains(key)||source@.contains_key(*key)),
 {
     let mut iter=source.keys();
-    let ghost declared=iter@.1;
+    let ghost declared=iter.remaining().unref();
+    let ghost mut consumed: int = 0;
     loop
-        invariant iter@.1==declared, 0<=iter@.0<=declared.len(), declared.to_set()==source@.dom(),
+        invariant iter.remaining().unref()==declared.skip(consumed), 0<=consumed<=declared.len(), declared.to_set()==source@.dom(),
             vstd::laws_cmp::obeys_cmp::<&K>(),
             forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k) ||
-                    exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k),
+                    exists|i:int| 0<=i<consumed && #[trigger] declared[i]==*k),
         ensures forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k)||source@.contains_key(*k)),
-        decreases declared.len()-iter@.0,
+        decreases declared.len()-consumed,
     {
-        let ghost previous=iter@.0;
+        let ghost previous=consumed;
         let key=match iter.next() {Some(k)=>k,None=>{
             assert forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k)||source@.contains_key(*k)) by {
                 if source@.contains_key(*k) { assert(declared.contains(*k)); }
-                if exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k { assert(declared.contains(*k)); }
+                if exists|i:int| 0<=i<consumed && #[trigger] declared[i]==*k { assert(declared.contains(*k)); }
             }
             break;
         }};
+        proof { consumed += 1; assert(iter.remaining().unref() =~= declared.skip(consumed)); }
         out.insert(key);
         assert forall|k:&K| #[trigger] out@.contains(k) == (old(out)@.contains(k) ||
-                exists|i:int| 0<=i<iter@.0 && #[trigger] declared[i]==*k) by {
+                exists|i:int| 0<=i<consumed && #[trigger] declared[i]==*k) by {
             if k==key { assert(declared[previous]==*k); }
         }
     }
