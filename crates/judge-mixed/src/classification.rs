@@ -12,7 +12,6 @@ use crate::verified_classification::{
     documents_available, endpoints, fields_for_path, surface_row, validate_endpoint,
 };
 use std::collections::BTreeMap;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -118,8 +117,8 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
         return Err(PathFailure::Unregistered);
     };
     let (a, b) = document_pair(before, after, path);
-    let old_workflow = <&str>::exec_eq(base.workflow.as_str(), path.as_str());
-    let new_workflow = <&str>::exec_eq(candidate.workflow.as_str(), path.as_str());
+    let old_workflow = base.workflow.as_str() == path.as_str();
+    let new_workflow = candidate.workflow.as_str() == path.as_str();
     let available = documents_available(
         delta.old_blob.is_some(), a.is_some(), delta.new_blob.is_some(), b.is_some(),
     );

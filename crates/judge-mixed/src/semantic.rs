@@ -4,7 +4,6 @@
 use super::IdentityField;
 #[cfg(not(verus_keep_ghost))]
 use crate::verified_classification::IdentityField;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -566,7 +565,7 @@ fn equal_members<'a, V: 'a, C: ObjectCursor<'a, V>, F: Fn(&'a V, &'a V) -> bool>
             }
             (Some((ak, a)), Some((bk, b))) => {
                 assert(lhs[i] == (ak, a) && rhs[i] == (bk, b));
-                if !<&str>::exec_eq(ak.as_str(), bk.as_str()) {
+                if ak.as_str() != bk.as_str() {
                     assert(different_members(lhs, rhs, equal));
                     return false;
                 }

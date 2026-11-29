@@ -18,7 +18,6 @@ pub mod cost_input;
 #[path = "semantic.rs"]
 pub mod semantic;
 use std::collections::{BTreeMap, BTreeSet};
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -250,7 +249,7 @@ pub fn child_pointer(parent: &str, key: &str) -> (out: Vec<char>)
 pub fn matches_child(token: &str, key: &str) -> (selected: bool)
     ensures selected == (token@ == "*"@ || token@ == key@),
 {
-    <&str>::exec_eq(token, "*") || <&str>::exec_eq(token, key)
+    token == "*" || token == key
 }
 
 /// A single row with an id or path switches the whole array to stable row identities.
@@ -281,7 +280,7 @@ pub open spec fn nonempty(field: IdentityField) -> Option<Seq<char>> {
 pub fn retirement_rows(workflow: bool, pointer: &str) -> (typed: bool)
     ensures typed == (workflow && pointer@ == "/retirements"@),
 {
-    workflow && <&str>::exec_eq(pointer, "/retirements")
+    workflow && pointer == "/retirements"
 }
 
 /// Ordinary rows prefer a present id. Workflow retirements also require a kind.
@@ -302,12 +301,12 @@ pub fn row_identity<'a>(id: IdentityField<'a>, path: IdentityField<'a>, kind: Id
 {
     let has_id = !matches!(id, IdentityField::Missing);
     let value = match if has_id { id } else { path } {
-        IdentityField::Text(s) if !<&str>::exec_eq(s,"") => s,
+        IdentityField::Text(s) if s != "" => s,
         _ => return Err("E_SEMANTIC_IDENTITY: mixed or invalid path/id rows"),
     };
     if retirement {
         let k = match kind {
-            IdentityField::Text(s) if !<&str>::exec_eq(s,"") => s,
+            IdentityField::Text(s) if s != "" => s,
             _ => return Err("E_SEMANTIC_IDENTITY: invalid retirement kind"),
         };
         if !has_id { return Err("E_SEMANTIC_IDENTITY: retirement requires id"); }
@@ -322,7 +321,7 @@ pub fn field_changed(
 ) -> (changed: bool)
     ensures changed == selected_change(mode@,before,after,equal_values),
 {
-    if !before { return after && !<&str>::exec_eq(mode, "modify-delete-existing"); }
+    if !before { return after && mode != "modify-delete-existing"; }
     !after || !equal_values
 }
 
@@ -434,13 +433,13 @@ pub fn data_command(name: &str, extra: usize) -> (selected: Option<Result<DataCo
             DataCommand::Report => name@ == "report-v1"@,
         },
 {
-    let command = if <&str>::exec_eq(name, "classify-v1") {
+    let command = if name == "classify-v1" {
         DataCommand::Classify
-    } else if <&str>::exec_eq(name, "document-paths-v1") {
+    } else if name == "document-paths-v1" {
         DataCommand::Documents
-    } else if <&str>::exec_eq(name, "plan-classification-v1") {
+    } else if name == "plan-classification-v1" {
         DataCommand::Plan
-    } else if <&str>::exec_eq(name, "report-v1") {
+    } else if name == "report-v1" {
         DataCommand::Report
     } else {
         return None;
@@ -483,7 +482,7 @@ pub fn route(operation: Option<&str>, extra: usize) -> (selected: Route<'_>)
         reveal_strlit("plan-classification-v1"); reveal_strlit("report-v1");
     }
     let name = match operation { None => return Route::Pipeline, Some(name) => name };
-    if extra == 0 && <&str>::exec_eq(name,"--version") {
+    if extra == 0 && name == "--version" {
         assert(name@[0] == '-');
         assert("document-paths-v1"@[0] == 'd' && "classify-v1"@[0] == 'c'
             && "plan-classification-v1"@[0] == 'p' && "report-v1"@[0] == 'r');
@@ -492,7 +491,7 @@ pub fn route(operation: Option<&str>, extra: usize) -> (selected: Route<'_>)
         return Route::Version;
     }
     if let Some(selected) = data_command(name,extra) { return Route::Data(selected); }
-    if extra == 0 && <&str>::exec_eq(name,"prepare-classification-v1") { Route::Prepare }
+    if extra == 0 && name == "prepare-classification-v1" { Route::Prepare }
     else { Route::Pipeline }
 }
 
@@ -591,9 +590,9 @@ pub open spec fn known_surface(value: Seq<char>) -> bool {
 fn admits_surface(s: &str) -> (admitted: bool)
     ensures admitted == known_surface(s@),
 {
-    <&str>::exec_eq(s,"product") || <&str>::exec_eq(s,"test") || <&str>::exec_eq(s,"documentation")
-        || <&str>::exec_eq(s,"membership") || <&str>::exec_eq(s,"instruction-policy")
-        || <&str>::exec_eq(s,"judge-policy") || <&str>::exec_eq(s,"judge-implementation")
+    s == "product" || s == "test" || s == "documentation"
+        || s == "membership" || s == "instruction-policy"
+        || s == "judge-policy" || s == "judge-implementation"
 }
 
 pub open spec fn known_mode(mode: Seq<char>) -> bool {
@@ -651,7 +650,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
         decreases rules.len()-i,
     {
         let s=rules[i].on.as_str();
-        if !(<&str>::exec_eq(s,"add-modify-delete") || <&str>::exec_eq(s,"modify-delete-existing")) {
+        if !(s == "add-modify-delete" || s == "modify-delete-existing") {
             assert(!known_mode(rules@[i as int].on@));
             return Err("E_SEMANTIC_INPUT: unknown semantic change mode");
         }
@@ -663,7 +662,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
 pub fn impact_schema(actual: Option<&str>) -> (valid:bool)
     ensures valid == match actual {Some(s)=>s@=="chrono-filemap-impact/v6"@, None=>false},
 {
-    match actual { Some(s)=><&str>::exec_eq(s,"chrono-filemap-impact/v6"), None=>false }
+    match actual { Some(s)=>s == "chrono-filemap-impact/v6", None=>false }
 }
 
 pub open spec fn same_text(a: Option<String>, b: Option<String>) -> bool {
@@ -679,7 +678,7 @@ fn same_optional(a: &Option<String>, b: &Option<String>) -> (same: bool)
 {
     match (a,b) {
         (None,None) => true,
-        (Some(x),Some(y)) => <&str>::exec_eq(x.as_str(), y.as_str()),
+        (Some(x),Some(y)) => x.as_str() == y.as_str(),
         _ => false,
     }
 }
@@ -701,7 +700,7 @@ pub fn same_delta(a: &[Delta], b: &[Delta]) -> (same:bool)
         decreases a.len()-i,
     {
         let x=&a[i]; let y=&b[i];
-        if !(<&str>::exec_eq(x.kind.as_str(),y.kind.as_str()) && <&str>::exec_eq(x.path.as_str(),y.path.as_str())
+        if !(x.kind.as_str() == y.kind.as_str() && x.path.as_str() == y.path.as_str()
             && same_optional(&x.old_blob,&y.old_blob) && same_optional(&x.new_blob,&y.new_blob)
             && same_optional(&x.old_mode,&y.old_mode) && same_optional(&x.new_mode,&y.new_mode)) {
             assert(!same_row(a@[i as int],b@[i as int]));
@@ -1263,9 +1262,9 @@ fn one(surface: Option<&str>) -> (out: Surfaces)
     match surface {
         None => Surfaces { whole_rule: false, product: false },
         Some(label) => Surfaces {
-            whole_rule: <&str>::exec_eq(label, "judge-policy")
-                || <&str>::exec_eq(label, "judge-implementation"),
-            product: <&str>::exec_eq(label, "product") || <&str>::exec_eq(label, "test"),
+            whole_rule: label == "judge-policy"
+                || label == "judge-implementation",
+            product: label == "product" || label == "test",
         },
     }
 }
@@ -1388,7 +1387,7 @@ pub fn cost_report_shape(schema: Option<&str>, before_object: bool, after_object
     }),
 {
     match schema {
-        Some(value) => <&str>::exec_eq(value, "chrono-costs/v1") && before_object && after_object,
+        Some(value) => value == "chrono-costs/v1" && before_object && after_object,
         None => false,
     }
 }
@@ -1470,7 +1469,7 @@ pub fn fields_for_path<'a,T,V,E,F,M>(ps:&[Pattern],path:&String,a:Option<&'a V>,
     {
         let p=&ps[i];
         let ghost mut batch:Vec<T>;
-        if <&str>::exec_eq(p.0.as_str(),path.as_str()) {
+        if p.0.as_str() == path.as_str() {
             assert(ps@[i as int].0@==path@);
             if !valid {let e=missing(path);assert(missing.ensures((path,),e));assert(visited_patterns(ps@,i as int,path,a,b,ow,nw,valid,visit,batches));return Err(e)}
             let mut next=match visit(a,b,&p.1,&p.2,ow,nw) {
