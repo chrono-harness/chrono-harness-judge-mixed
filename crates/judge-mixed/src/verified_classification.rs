@@ -369,7 +369,7 @@ pub open spec fn present_on(delta: Seq<Delta>, end: int, path: &String, base: bo
 
 fn register_rules<'a>(named: &mut BTreeSet<&'a String>, rules: &'a [Rule])
     requires vstd::laws_cmp::obeys_cmp::<&String>(),
-    ensures forall|p: &String| #[trigger] named@.contains(p)
+    ensures forall|p: &String| #[trigger] final(named)@.contains(p)
         == (old(named)@.contains(p) || named_by(rules@, rules.len() as int, p)),
 {
     let mut i = 0;
@@ -625,7 +625,7 @@ pub fn validate_endpoint(surfaces: &BTreeMap<String,String>, rules: &[Rule]) -> 
     },
 {
     let mut values=surfaces.values();
-    let ghost sequence=values.remaining().unref();
+    let ghost sequence=vstd::std_specs::btree::into_iter_values(values);
     let ghost mut consumed: int = 0;
     loop
         invariant 0<=consumed<=sequence.len(), values.remaining().unref() == sequence.skip(consumed), sequence.to_set() == surfaces@.values(),
@@ -740,7 +740,7 @@ pub fn bound_plan<'a,T>(paths:DocumentPaths<'a>, binding:&'a T, costs:&'a T) -> 
 /// A rule on either endpoint names a document only when it selects a field.
 pub fn register_document<K: Ord>(named: &mut BTreeSet<K>, path: K, pointers: usize)
     requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures named@ == if pointers > 0 { old(named)@.insert(path) } else { old(named)@ },
+    ensures final(named)@ == if pointers > 0 { old(named)@.insert(path) } else { old(named)@ },
 {
     if pointers != 0 {
         named.insert(path);
@@ -754,10 +754,10 @@ pub fn select_document<K: Ord + Copy>(
 )
     requires vstd::laws_cmp::obeys_cmp::<K>(),
     ensures
-        before@ == if named@.contains(path) && old_blob {
+        final(before)@ == if named@.contains(path) && old_blob {
             old(before)@.insert(path)
         } else { old(before)@ },
-        after@ == if named@.contains(path) && new_blob {
+        final(after)@ == if named@.contains(path) && new_blob {
             old(after)@.insert(path)
         } else { old(after)@ },
 {
@@ -976,10 +976,10 @@ pub fn selection_keys<'a,K:Ord,V>(before:&'a BTreeMap<K,V>,after:&'a BTreeMap<K,
 
 fn add_keys<'a,K:Ord,V>(out:&mut BTreeSet<&'a K>,source:&'a BTreeMap<K,V>)
     requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp::<&K>(),
-    ensures forall|key:&K| #[trigger] out@.contains(key)==(old(out)@.contains(key)||source@.contains_key(*key)),
+    ensures forall|key:&K| #[trigger] final(out)@.contains(key)==(old(out)@.contains(key)||source@.contains_key(*key)),
 {
     let mut iter=source.keys();
-    let ghost declared=iter.remaining().unref();
+    let ghost declared=vstd::std_specs::btree::into_iter_keys(iter);
     let ghost mut consumed: int = 0;
     loop
         invariant iter.remaining().unref()==declared.skip(consumed), 0<=consumed<=declared.len(), declared.to_set()==source@.dom(),
@@ -1014,7 +1014,7 @@ pub trait ObjectCursor<'a,V:'a>: Sized {
         ensures match entry {
             None => old(self).remaining().len()==0,
             Some(pair) => old(self).remaining().len()>0 && pair == old(self).remaining()[0]
-                && self.remaining()==old(self).remaining().drop_first(),
+                && final(self).remaining()==old(self).remaining().drop_first(),
         };
 }
 
@@ -1192,7 +1192,7 @@ pub open spec fn registered(rules:Seq<Rule>,n:int,p:Pattern) -> bool {
 
 fn add_patterns(out:&mut BTreeSet<Pattern>,rules:&[Rule])
     requires vstd::laws_cmp::obeys_cmp::<Pattern>(),
-    ensures forall|p:Pattern| #[trigger] out@.contains(p)==(old(out)@.contains(p)||registered(rules@,rules.len() as int,p)),
+    ensures forall|p:Pattern| #[trigger] final(out)@.contains(p)==(old(out)@.contains(p)||registered(rules@,rules.len() as int,p)),
 {
     let mut i=0;
     while i<rules.len()
@@ -1226,20 +1226,20 @@ fn add_patterns(out:&mut BTreeSet<Pattern>,rules:&[Rule])
 
 pub fn patterns(before:&[Rule],after:&[Rule]) -> (out:BTreeSet<Pattern>)
     requires vstd::laws_cmp::obeys_cmp::<Pattern>(),
-    ensures forall|p:Pattern| #[trigger] out@.contains(p) == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
+    ensures forall|p:Pattern| #[trigger] final(out)@.contains(p) == (registered(before@,before.len() as int,p)||registered(after@,after.len() as int,p)),
 {
     let mut set=BTreeSet::new();add_patterns(&mut set,before);add_patterns(&mut set,after);set
 }
 
 pub fn new_row<K: Ord>(seen: &mut BTreeSet<K>, id: K) -> (fresh: bool)
     requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures fresh == !old(seen)@.contains(id), seen@ == old(seen)@.insert(id),
+    ensures fresh == !old(seen)@.contains(id), final(seen)@ == old(seen)@.insert(id),
 { seen.insert(id) }
 
 pub fn record_selection<K: Ord,V>(entries: &mut BTreeMap<K,V>, id: K, value: V)
     -> (result: Result<(), &'static str>)
     requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures entries@ == old(entries)@.insert(id,value),
+    ensures final(entries)@ == old(entries)@.insert(id,value),
         match result {
             Ok(()) => !old(entries)@.contains_key(id),
             Err(e) => old(entries)@.contains_key(id) && e@ == "E_SEMANTIC_IDENTITY: ambiguous selection"@,
