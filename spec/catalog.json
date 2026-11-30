@@ -1,28 +1,17 @@
 {
-  "schema": 1,
+  "schema": 2,
   "repository": "chrono-harness/chrono-harness-judge-mixed",
   "requirements": [
     {
-      "id": "judge-mixed/section-8",
-      "title": "8. 默认判官、规则表面与警告",
-      "requires": [],
-      "text": "## 8. 默认判官、规则表面与警告\n\n当前 judges.json 登记以下判官；registration、filemap、routes、projects、cost、mixed、workflow 已实现范围有限的约定，宿主绑定仍 proposed，不存在默认隐藏门槛。\n\n| ID | 本轮职责与典型错误 |\n| --- | --- |\n| registration | schema/引用/白名单/快照/输入闭合及明确消费关系；E_UNREGISTERED、E_SNAPSHOT_DIRTY |\n| filemap | 两端图、类型边、归属、影响；E_DANGLING_EDGE |\n| projects | 一一配对、项目隔离、所选构建/测试执行；E_TEST_PAIR、E_TEST_FAILED |\n| routes | 唯一操作与 argv/证据一致；E_ROUTE_MISSING、E_ROUTE_AMBIGUOUS |\n| cost | 显式成本与旧/新影响报告；未知值 W_COST_UNKNOWN |\n| mixed | 规则与产品同一 DELTA 的可见成本警告；W_MIXED_JUDGE_PRODUCT |\n| workflow | dev/integration、新鲜度、稳定性及登记迁移证据；E_BRANCH_STALE、E_INTEGRATION_REQUIRED |\n\nFILEMAP.surface 显式声明整个文件类别，不通过文件内容、目录名或语言模型猜语义。membership 文件中的部分字段通过 config.semantic_fields 声明为影响判定的字段类别：projects 的 actions 新增/修改/删除涉及治理方法；FILEMAP 已有行的 surface 改动/删除涉及分类。pointer 的 `*` 仅匹配一个对象 key 或数组元素，不是文件路径通配符；行用 path/id 定位比较，不能因 JSON 数组换序误判规则变化。\n§2.3 的来源语义与 surface 分类正交，但不要求新增 provenance 字段。复用现有投影、输入、产物及消费关系登记，由适用判官检查其明确引用和合同；CI 快照检查须拒绝 tracked 路径与声明的产物范围重叠，不能靠补 FILEMAP 行取得入库资格。AI 核查真实来源、消费者和必要性，不由分类标签或目录名代替，也不要求 registration 判断价值或检查无消费理由的通用源预算。\n\nschema_version 改动按登记 schema 迁移处理。对同一文件取 base/candidate 表面分类并集，不能通过本轮重分类遗失旧语义影响。config/judges/workflow 全文件为 judge-policy；独立判官脚本可登记为 judge-implementation。\n\n代码加对应 FILEMAP 普通成员行或真实依赖边，是通常的代码+登记协同修改，不触发混合警告。已有判定字段、动作、规则配置、判官实现或绑定二进制摘要变化属于规则语义变化。此类变化与 product/test 文件修改同一 DELTA 时，mixed 输出 warning 及两组路径、旧/新成本。warning 不升级成 一律阻断、不索要批准、不要求人为确认或另起提交才能继续。integration 是这类规则变更本身的稳定性要求，并非混合提交惩罚。\n\nAI 先尝试在现有规则下解决任务；确需改判官时自主变更并验证，报告为什么和影响多大。从产品源码构建工具的 engine 修改只按显式 stability 登记要求 integration，本身不被当作宿主 policy。现役 mixed 输出和语义选择合同见 [docs/mixed.md](docs/mixed.md)；integration 认证由独立 workflow 消费实际结果与完成报告，合同见 [docs/workflow.md](docs/workflow.md)。\n\n",
-      "origin": [
-        839,
-        861
-      ]
-    },
-    {
-      "id": "judge-mixed/scenario-003",
-      "title": "源码与成员关系同改",
-      "requires": [
-        "judge-mixed/issue-8",
-        "judge-filemap/issue-19"
+      "id": "judge-mixed/membership-and-source",
+      "title": "普通成员登记与源码一起变更",
+      "behavior": "新增源码及对应 FILEMAP 成员行属于正常入册，按显式影响选测。",
+      "acceptance": [
+        "未更改政策语义时，检查运行该项选中的测试，报告不含 W_MIXED_JUDGE_PRODUCT。"
       ],
-      "text": "| 新源码与普通 FILEMAP 行同改 | 正常执行测试，无 W_MIXED_JUDGE_PRODUCT |\n",
-      "origin": [
-        1118,
-        1118
+      "requires": [
+        "judge-mixed/mixed-evidence-binding",
+        "judge-filemap/impact-result-witnesses"
       ],
       "evidence": [
         "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
@@ -32,16 +21,15 @@
       ]
     },
     {
-      "id": "judge-mixed/scenario-016",
-      "title": "mixed 警告及集成",
-      "requires": [
-        "judge-mixed/issue-8",
-        "judge-workflow/issue-13"
+      "id": "judge-mixed/mixed-change-warning",
+      "title": "有有效集成证据的混合变更",
+      "behavior": "规则语义和产品同时变化且集成证据有效时，保留混合变更警告，继续其余适用判断。",
+      "acceptance": [
+        "仅有 W_MIXED_JUDGE_PRODUCT 时退出 0。仍有业务错误时报告原错误及其退出状态。"
       ],
-      "text": "| 规则语义与产品同改，已有有效 integration | W_MIXED_JUDGE_PRODUCT；仅此警告时 exit 0 |\n",
-      "origin": [
-        1131,
-        1131
+      "requires": [
+        "judge-mixed/mixed-evidence-binding",
+        "judge-workflow/full-host-delivery-certificate"
       ],
       "evidence": [
         "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
@@ -51,17 +39,30 @@
       ]
     },
     {
-      "id": "judge-mixed/issue-8",
-      "title": "在真实宿主关联规则与产品改动、两端成本和集成结果",
-      "requires": [
-        "judge-cost/issue-12",
-        "judge-mixed/section-8"
+      "id": "judge-mixed/mixed-evidence-binding",
+      "title": "绑定混合判断的成本和集成证据",
+      "behavior": "用实际宿主的政策改动、产品改动、前置影响和成本输入对照同一固定提交对及集成结果。",
+      "acceptance": [
+        "合法混合改动可以回溯两端原始成本及影响记录，故意替换其他候选的前置报告会被拒绝。"
       ],
-      "text": "在真实宿主关联规则与产品改动、两端成本和集成结果",
+      "requires": [
+        "judge-cost/cost-record-provenance",
+        "judge-mixed/mixed-policy-change"
+      ],
       "evidence": [
-        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
-        "https://github.com/chrono-harness/chrono-harness-main/issues/15#issuecomment-7216802916"
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8"
       ]
+    },
+    {
+      "id": "judge-mixed/mixed-policy-change",
+      "title": "识别同时改变政策与产品的提交",
+      "behavior": "按宿主登记的 surface、semantic_fields 和两端 DELTA 区分普通成员变化、规则语义与产品变化。混合变更应显示前后影响、成本及适用集成要求。",
+      "acceptance": [
+        "普通文件入册与新增源码一起提交时保持 membership 分类。修改真正参与裁决的规则字段并同时改产品时输出 W_MIXED_JUDGE_PRODUCT。",
+        "配置中未选的判官不会新增门槛。各类发现保留实际来源，警告和错误分别决定退出结果。"
+      ],
+      "details": "规则分类读取 FILEMAP.surface 和登记的 semantic_fields 所指字段，按登记的 JSON 指针解释语义。可替换的判官分别保留自己产生的发现。registration 报 E_UNREGISTERED、E_SNAPSHOT_DIRTY，filemap 报 E_DANGLING_EDGE，routes 报 E_ROUTE_MISSING、E_ROUTE_AMBIGUOUS，projects 报 E_TEST_PAIR、E_TEST_FAILED，cost 报 W_COST_UNKNOWN，workflow 报 E_BRANCH_STALE、E_INTEGRATION_REQUIRED。mixed 汇总变更证据并显示 W_MIXED_JUDGE_PRODUCT，不能用一个警告吞掉独立错误。",
+      "requires": []
     }
   ],
   "deliveries": []
