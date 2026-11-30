@@ -17,3 +17,5 @@
 宿主调用原生 `--protocol chrono-judge/v1` 时，需要已安装的 `chrono-harness judge-pipeline` 和 `chrono-judge-registration classification-inputs-v1`。runner 核对封存请求和进程限额。mixed 核对 FILEMAP 和成本前置结果，按语义声明选择路径。registration 解释两端登记、读取所选提交中的文档，并在响应中保留绑定的 Git 读取记录。单独运行 `classify-v1` 和 `document-paths-v1` 只需 mixed 本身。
 
 主检出的一次完整检查会产生 `.chrono-harness/state/preparation/` 和 `collection/` 中的报告。单独运行本仓单元时，报告写入 `mixed/`。三个目录位于同一个 `.chrono-harness/state/` 下，在上方维护轮次中回收。需要跨期使用的原件请在下一批次前转存；持有已登记读者租约时会保全。首次启用前已有的报告，由持有者核对、转存后显式接管。
+
+新功能或公开行为变化在实现 PR 中同步更新对应条款及验收依据。可按稳定 ID 查阅依赖及已登记的版本记录。[本产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
