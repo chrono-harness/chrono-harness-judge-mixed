@@ -8,8 +8,6 @@
 
 长期主检出的原生编译使用专属的 `.chrono-harness/native-check/`。整次标准检查持有工作树租约。同一项维护在取得排他租约后批量回收已登记的临时目录，包括检查中断后遗留的 Cargo 文件。需要跨期使用的报告应在下一次维护前转存。外置 `CARGO_TARGET_DIR` 由调用方维护。迁移前遗留的 `target/check.*` 需先确认所有者和使用情况，再转存或移除。
 
-[固定来源](https://github.com/ChronoAIProject/chrono-harness/tree/5f6892dfa2f73675a84e4ebdc3b06eb83b824d6e/crates/judge-mixed)
-
 供 FILEMAP 使用的 `chrono-judge-mixed classify-v1` 从 stdin 读取 JSON。调用者给出 `base`、`candidate`、`delta`、`before` 和 `after`。两个端点分别包含工作流路径 `workflow`、本次各路径的 `surfaces` 映射及配置中的 `semantic_fields`。后两个对象按路径提供已声明语义字段所需的 JSON。调用者负责从固定端点取得这些数据。命令复用本仓判官的分类，成功向 stdout 返回规则路径、产品路径和具体变化，退出 0；输入无效时向 stderr 写出原因，退出 2。
 
 需要从 Git 读取语义文档时，先向 `chrono-judge-mixed document-paths-v1` 提交 `base`、`candidate` 两组 semantic_fields 和 `delta`。返回的两个同名路径数组分别列出该端点存在且分类需要的文件。两个数据命令的 stdin 上限均为 64 MiB。
@@ -18,4 +16,4 @@
 
 主检出的一次完整检查会产生 `.chrono-harness/state/preparation/` 和 `collection/` 中的报告。单独运行本仓单元时，报告写入 `mixed/`。三个目录位于同一个 `.chrono-harness/state/` 下，在上方维护轮次中回收。需要跨期使用的原件请在下一批次前转存；持有已登记读者租约时会保全。首次启用前已有的报告，由持有者核对、转存后显式接管。
 
-新功能或公开行为变化在实现 PR 中同步更新对应条款及验收依据。可按稳定 ID 查阅依赖及已登记的版本记录。[本产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
+在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-mixed` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
