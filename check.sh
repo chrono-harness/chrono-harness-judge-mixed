@@ -21,7 +21,7 @@ cargo fmt --check --manifest-path crates/judge-mixed/Cargo.toml
 product=crates/judge-mixed/Cargo.toml
 cargo build --locked --message-format=json-render-diagnostics --manifest-path "$product" > "$scratch/build.jsonl"
 cargo fmt --check --manifest-path crates/judge-mixed-tests/Cargo.toml
-cargo test --locked --manifest-path crates/judge-mixed-tests/Cargo.toml
+CHRONO_TEST_MIXED="$(cd "$CARGO_TARGET_DIR/debug" && pwd -P)/chrono-judge-mixed" cargo test --locked --manifest-path crates/judge-mixed-tests/Cargo.toml
 coverage_failure() {
   echo "E_VERUS_COVERAGE: $*" >&2
   exit 1
