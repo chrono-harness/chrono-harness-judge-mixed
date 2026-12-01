@@ -41,8 +41,19 @@ fn main() -> std::process::ExitCode {
     let route = chrono_judge_mixed::route(name, args.len());
     let prepare = match route {
         chrono_judge_mixed::Route::Version => {
-            println!("chrono-judge-mixed {}", env!("CARGO_PKG_VERSION"));
-            return std::process::ExitCode::SUCCESS;
+            let mut out = std::io::stdout().lock();
+            let written = out.write_all(
+                concat!("chrono-judge-mixed ", env!("CARGO_PKG_VERSION"), "\n").as_bytes(),
+            );
+            let flushed = chrono_judge_mixed::on_success(written, |()| out.flush());
+            let (status, error) = chrono_judge_mixed::data_exit(flushed);
+            if let Some(error) = error {
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "chrono-judge-mixed: write stdout: {error}"
+                );
+            }
+            return status.into();
         }
         chrono_judge_mixed::Route::Prepare => true,
         chrono_judge_mixed::Route::Pipeline => false,

@@ -1,11 +1,64 @@
 use chrono_judge_mixed::{Delta, Documents, Endpoint, produce};
 use serde_json::{Value, json};
+use std::process::{Command, Stdio};
 
 type Values = Documents;
 const CONFIG: &str = "config.json";
 const FM: &str = "files.json";
 const PROJECTS: &str = "projects.json";
 const WORKFLOW: &str = "workflow.json";
+
+fn version_command() -> Command {
+    let build_log = std::env::var_os("CHRONO_MIXED_BUILD_MESSAGES")
+        .expect("provide the product Cargo build messages as in ./check.sh --native");
+    let messages = std::fs::read_to_string(build_log).expect("read product Cargo build messages");
+    let executable = messages
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|message| {
+            message["reason"] == "compiler-artifact"
+                && message["target"]["name"] == "chrono-judge-mixed"
+        })
+        .find_map(|message| message["executable"].as_str().map(str::to_owned))
+        .expect("find the built chrono-judge-mixed executable");
+    let mut command = Command::new(executable);
+    command.arg("--version");
+    command
+}
+
+#[test]
+fn version_writes_the_complete_line_to_a_pipe() {
+    let manifest: toml::Table =
+        toml::from_str(include_str!("../../judge-mixed/Cargo.toml")).unwrap();
+    let version = manifest["package"]["version"].as_str().unwrap();
+    let output = version_command().output().expect("run the built judge");
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        format!("chrono-judge-mixed {version}\n").as_bytes()
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn version_reports_a_closed_stdout_pipe() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = version_command()
+        .stdout(Stdio::from(writer))
+        .output()
+        .expect("run the built judge");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("chrono-judge-mixed: write stdout: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("Broken pipe"), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}
 
 fn fixture() -> Values {
     let files: Vec<Value> = [
