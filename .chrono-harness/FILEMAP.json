@@ -111,7 +111,16 @@
           "kind": "test-execution",
           "to": "test:judge-mixed-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": ".chrono-harness/ci/host_adapters.rs",
+            "operation": "verify.roadmap-adapters"
+          }
+        ]
+      }
     },
     {
       "path": ".chrono-harness/ci/units.json",

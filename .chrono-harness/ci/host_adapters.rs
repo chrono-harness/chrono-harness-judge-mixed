@@ -62,14 +62,18 @@ pub fn installed_config() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
 }
 
+pub fn deployed_ci_installer() -> &'static str {
+    include_str!("install.sh")
+}
+
 pub fn deployed_tool_installer() -> (source: &'static str) {
     include_str!("../install-tools.sh")
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e"@),
+    ensures accepted == (digest@ == "d935fa15e1040c22cdfd188a7aa1e7e0bb2ed733098b60ffd68c7630768a0788"@),
 {
-    *digest == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e".to_string()
+    *digest == "d935fa15e1040c22cdfd188a7aa1e7e0bb2ed733098b60ffd68c7630768a0788".to_string()
 }
 
 /// Both deployed files are inputs to this proof compilation and its native test.
@@ -99,6 +103,19 @@ pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
 mod native {
     use super::*;
     use serde_yaml::Value;
+
+    #[test]
+    fn hosted_installer_consumes_the_fixed_component_executables() {
+        let source = deployed_ci_installer();
+        assert!(source.contains(r#"chrono-ci) executable=${CHRONO_CI_EXECUTABLE:?"#));
+        assert!(source.contains(
+            r#"chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?"#
+        ));
+        assert!(
+            source.contains(r#""$RUNNER_TEMP"/chrono-component.*/"$tool") test -x "$executable""#)
+        );
+        assert!(source.contains(r#"ln -sfn "$executable" ".chrono-harness/bin/$tool""#));
+    }
 
     #[test]
     fn native_check_selects_the_cargo_library_before_checking_its_sources() {
