@@ -1135,3 +1135,50 @@ fn classify_query_reports_an_unregistered_path_before_its_missing_document() {
         "E_SEMANTIC_INPUT: missing named document settings.json"
     );
 }
+
+#[cfg(not(verus_keep_ghost))]
+mod cli_output {
+    use std::process::{Command, Stdio};
+
+    fn version_command() -> Command {
+        let executable =
+            std::env::var_os("CHRONO_TEST_MIXED").expect("product executable from native check");
+        let mut command = Command::new(executable);
+        command.arg("--version");
+        command
+    }
+
+    #[test]
+    fn version_writes_the_complete_line_to_a_pipe() {
+        let manifest: toml::Table =
+            toml::from_str(include_str!("../../judge-mixed/Cargo.toml")).unwrap();
+        let version = manifest["package"]["version"].as_str().unwrap();
+        let output = version_command().output().expect("run the built judge");
+
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            format!("chrono-judge-mixed {version}\n").as_bytes()
+        );
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+
+    #[test]
+    fn version_reports_a_closed_stdout_pipe() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = version_command()
+            .stdout(Stdio::from(writer))
+            .output()
+            .expect("run the built judge");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("chrono-judge-mixed: write stdout: "),
+            "{stderr}"
+        );
+        assert!(stderr.contains("Broken pipe"), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+}
