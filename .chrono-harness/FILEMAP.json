@@ -746,31 +746,6 @@
       }
     },
     {
-      "path": "crates/judge-mixed/src/classification.rs",
-      "owner": "judge-mixed",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:judge-mixed-tests"
-        }
-      ],
-      "verification": {
-        "role": "program",
-        "roots": [
-          {
-            "path": "crates/judge-mixed/src/verified_classification.rs",
-            "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
-          }
-        ]
-      }
-    },
-    {
       "path": "crates/judge-mixed/src/lib.rs",
       "owner": "judge-mixed",
       "surface": "product",
