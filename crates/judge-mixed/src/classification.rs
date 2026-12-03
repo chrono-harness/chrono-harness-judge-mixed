@@ -1,3 +1,4 @@
+//! The FILEMAP and workflow projections describe both endpoints of the change.
 //! Explicit inputs to the classification used by the FILEMAP workflow selector.
 #![allow(unexpected_cfgs)]
 #[cfg(verus_keep_ghost)]
