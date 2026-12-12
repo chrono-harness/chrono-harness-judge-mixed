@@ -1,0 +1,31 @@
+[
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"source","path":"crates/judge-mixed/src/classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"source","path":"crates/judge-mixed/src/semantic.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"proof","path":"crates/judge-mixed/src/verified_classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"document","path":"README.md","owner":"host"},
+  {"requirement":"judge-mixed/membership-and-source","criterion":"42a50bd6830826ea7292711e4204f1a158105ebc","kind":"rule","rule":"policy.mixed-warning","repository":"chrono-harness/chrono-harness-instructions","sha256":"e8b7f54fec7ac38f2025bbbd6ea82ebb7bddc251225afdef0144756d5cde0540"},
+
+  {"requirement":"judge-mixed/mixed-change-warning","criterion":"99e446252f205a65dff08f7f0001162875007bb1","kind":"source","path":"crates/judge-mixed/src/lib.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-change-warning","criterion":"99e446252f205a65dff08f7f0001162875007bb1","kind":"source","path":"crates/judge-mixed/src/native.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-change-warning","criterion":"99e446252f205a65dff08f7f0001162875007bb1","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/mixed-change-warning","criterion":"99e446252f205a65dff08f7f0001162875007bb1","kind":"proof","path":"crates/judge-mixed/src/verified_classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-change-warning","criterion":"99e446252f205a65dff08f7f0001162875007bb1","kind":"rule","rule":"policy.mixed-warning","repository":"chrono-harness/chrono-harness-instructions","sha256":"e8b7f54fec7ac38f2025bbbd6ea82ebb7bddc251225afdef0144756d5cde0540"},
+
+  {"requirement":"judge-mixed/mixed-evidence-binding","criterion":"50fae6c298607bead27715e6e12ce527a54b72e2","kind":"source","path":"crates/judge-mixed/src/native.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-evidence-binding","criterion":"50fae6c298607bead27715e6e12ce527a54b72e2","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/mixed-evidence-binding","criterion":"50fae6c298607bead27715e6e12ce527a54b72e2","kind":"host","path":".chrono-harness/ci/check.json","owner":"host"},
+  {"requirement":"judge-mixed/mixed-evidence-binding","criterion":"50fae6c298607bead27715e6e12ce527a54b72e2","kind":"rule","rule":"policy.mixed-warning","repository":"chrono-harness/chrono-harness-instructions","sha256":"e8b7f54fec7ac38f2025bbbd6ea82ebb7bddc251225afdef0144756d5cde0540"},
+
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"source","path":"crates/judge-mixed/src/classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"source","path":"crates/judge-mixed/src/semantic.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"test","path":"crates/judge-mixed-tests/tests/verified_classification.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"proof","path":"crates/judge-mixed/src/verified_classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"65b3703f534540162056b07a300ccce66f0699c6","kind":"rule","rule":"policy.mixed-warning","repository":"chrono-harness/chrono-harness-instructions","sha256":"e8b7f54fec7ac38f2025bbbd6ea82ebb7bddc251225afdef0144756d5cde0540"},
+
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"eb1ac85691639617a63c4161a6d3c21ec0a342c2","kind":"host","path":".chrono-harness/config.json","owner":"host"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"eb1ac85691639617a63c4161a6d3c21ec0a342c2","kind":"source","path":"crates/judge-mixed/src/lib.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"eb1ac85691639617a63c4161a6d3c21ec0a342c2","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/mixed-policy-change","criterion":"eb1ac85691639617a63c4161a6d3c21ec0a342c2","kind":"rule","rule":"policy.mixed-warning","repository":"chrono-harness/chrono-harness-instructions","sha256":"e8b7f54fec7ac38f2025bbbd6ea82ebb7bddc251225afdef0144756d5cde0540"}
+]
