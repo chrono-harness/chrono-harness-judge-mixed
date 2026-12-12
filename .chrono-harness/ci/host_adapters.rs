@@ -141,13 +141,30 @@ mod native {
     }
 
     #[test]
-    fn native_check_selects_the_cargo_library_before_checking_its_sources() {
-        let script = native_check_script();
-        let selector = r#"chrono-host-bootstrap select-native-cargo-library "$(pwd -P)/$product" "$scratch/build.jsonl""#;
-        let source_check = r#"chrono-host-bootstrap check-compiler-sources native "$stem""#;
-        let selection = script.find(selector).expect("registered Cargo selector");
-        let verification = script.find(source_check).expect("registered source check");
-        assert!(selection < verification);
+    fn native_check_uses_the_registered_product_and_consumers() {
+        assert_eq!(
+            native_check_script().lines().last().unwrap(),
+            r#"exec ".chrono-harness/ci/seeds/$asset" component-check-v1 "$0" "${BASH_VERSINFO[0]}" --bash-messages "${messages[@]}" .chrono-harness/ci/native-check.json "$@""#
+        );
+        let recipe: serde_json::Value =
+            serde_json::from_str(include_str!("native-check.json")).unwrap();
+        assert_eq!(recipe["product"], "crates/judge-mixed/Cargo.toml");
+        assert_eq!(recipe["tests"], "crates/judge-mixed-tests/Cargo.toml");
+        assert_eq!(recipe["temporary"]["root"], ".chrono-harness/native-check");
+        assert_eq!(
+            recipe["sources"],
+            serde_json::json!([
+                "src/verified_classification.rs",
+                "src/lib.rs",
+                "src/native.rs",
+                "src/semantic.rs",
+                "src/classification.rs"
+            ])
+        );
+        assert_eq!(
+            recipe["temporary"]["test_binary"],
+            serde_json::json!(["CHRONO_TEST_MIXED", "chrono-judge-mixed"])
+        );
     }
 
     #[test]
