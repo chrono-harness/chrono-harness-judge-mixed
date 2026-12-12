@@ -816,6 +816,7 @@ pub fn select_document<K: Ord + Copy + DeepView>(
 
 /// Return all mapped children in their original order, or the first error.
 /// The callback is the actual recursive traversal invoked by both data commands.
+#[verifier::prophetic]
 pub open spec fn processed<T,E,F:Fn(usize)->Result<T,E>>(visit:F, items:Seq<T>, n:int) -> bool {
     items.len()==n && forall|i:usize| i<n ==> visit.ensures((i,),Ok::<T,E>(#[trigger] items[i as int]))
 }
@@ -1160,6 +1161,7 @@ pub open spec fn accepts_object(token:Option<&str>, key:&String) -> bool {
     match token { None=>true, Some(s)=>s@=="*"@ || s@==key@ }
 }
 
+#[verifier::prophetic]
 pub open spec fn folded<'a,V,S,E,F:Fn(&'a String,&'a V,S)->Result<S,E>>(
     items:Seq<(&'a String,&'a V)>, n:int, token:Option<&str>, step:F, states:Seq<S>,
 ) -> bool {
@@ -1230,6 +1232,7 @@ pub fn object_members<'a,V:'a,I,S,E,F>(
     }
 }
 
+#[verifier::prophetic]
 pub open spec fn applied<S,E,F:Fn(usize,S)->Result<S,E>>(n:int,visit:F,states:Seq<S>) -> bool {
     states.len()==n+1 && forall|i:usize| i<n ==> visit.ensures((i,states[i as int]),Ok::<S,E>(#[trigger] states[i+1]))
 }
@@ -1616,6 +1619,7 @@ pub fn first_missing_cost<F: Fn(usize) -> (bool, bool)>(count: usize, lookup: F)
 
 /// Evaluate only declarations for this DELTA path. Each callback receives
 /// the actual old and new documents and the matching endpoint's workflow flag.
+#[verifier::prophetic]
 pub open spec fn field_batch<'a,T,V:'a,E,F:Fn(Option<&'a V>,Option<&'a V>,&String,&String,bool,bool)->Result<Vec<T>,E>>(
     p:Pattern,path:&String,a:Option<&'a V>,b:Option<&'a V>,ow:bool,nw:bool,valid:bool,visit:F,batch:Vec<T>,
 )->bool {
@@ -1626,6 +1630,7 @@ pub open spec fn flattened<T>(batches:Seq<Vec<T>>)->Seq<T>
     decreases batches.len(),
 { if batches.len()==0 {Seq::empty()} else {flattened(batches.drop_last())+batches.last()@} }
 
+#[verifier::prophetic]
 pub open spec fn visited_patterns<'a,T,V:'a,E,F:Fn(Option<&'a V>,Option<&'a V>,&String,&String,bool,bool)->Result<Vec<T>,E>>(
     ps:Seq<Pattern>,n:int,path:&String,a:Option<&'a V>,b:Option<&'a V>,ow:bool,nw:bool,valid:bool,visit:F,batches:Seq<Vec<T>>,
 )->bool {
@@ -1798,6 +1803,7 @@ pub fn changed_items<K,T,F>(keys:&[K], project:F)->(out:Vec<T>)
     assert(projected(keys@,keys.len() as int,project,items));
     out
 }
+#[verifier::prophetic]
 pub open spec fn projected<K,T,F:Fn(&K)->Option<T>>(keys:Seq<K>,n:int,project:F,items:Seq<Option<T>>)->bool {
     items.len()==n && forall|j:int| 0<=j<n ==> project.ensures((&keys[j],),#[trigger] items[j])
 }
@@ -1836,6 +1842,7 @@ pub fn document_pair<'a,V>(before:&'a BTreeMap<String,V>,after:&'a BTreeMap<Stri
     (get_keyed(before, path),get_keyed(after, path))
 }
 
+#[verifier::prophetic]
 pub open spec fn side_result<V,K,S,E,F:Fn(&V,bool)->Result<BTreeMap<K,S>,E>>(
     source:Option<&V>,workflow:bool,select:F,out:Result<BTreeMap<K,S>,E>,
 )->bool {
