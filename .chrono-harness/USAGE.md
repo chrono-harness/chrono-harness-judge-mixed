@@ -15,3 +15,9 @@
 ## 本仓验证
 
 产品位于 [`crates/judge-mixed`](../crates/judge-mixed)。原生测试位于 [`crates/judge-mixed-tests`](../crates/judge-mixed-tests)。在仓库根目录运行 `mise exec -- ./check.sh` 执行本仓的检查。 本仓按 Git 变更执行已登记的分类证明、独立边界预期和原生行为测试。GitHub 汇总核对同一固定候选的单元原件。
+
+要切换项目语言，在干净的工作区运行以下命令选择英文或简体中文。将生成文件和答案一起提交。
+
+```sh
+uvx --from copier==9.19.1 copier update --vcs-ref :current: --answers-file .chrono-harness/template-answers.yml --skip-answered --ask language
+```

@@ -135,6 +135,7 @@ pub enum Normalized<'a, T, V> {
 
 /// A normalization trace records the precise map update after each member
 /// succeeds. The next entry is absent from the trace when its visitor fails.
+#[verifier::prophetic]
 pub open spec fn normalized_members<'a, V, T, E,
     O: Fn(&'a String, &'a V) -> Result<T, E>>(
     members: Seq<(&'a String, &'a V)>,
@@ -323,6 +324,7 @@ pub fn normalize_node<'a, V: 'a, C, T, E, O, A, R>(
     }
 }
 
+#[verifier::prophetic]
 pub open spec fn normalized_children<'a, V, A: Fn(usize, &'a V) -> Result<T, E> + Copy, T, E>(
     rows: &'a [V], visit: A, values: Seq<T>, count: int,
 ) -> bool {
@@ -330,6 +332,7 @@ pub open spec fn normalized_children<'a, V, A: Fn(usize, &'a V) -> Result<T, E> 
         ==> visit.ensures((i, &rows@[i as int]), Ok(#[trigger] values[i as int]))
 }
 
+#[verifier::prophetic]
 pub open spec fn selected_member<'a, V, S, E,
     F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>>(
     key: &'a String, value: &'a V, depth: usize, before: S, after: Result<S, E>, child: F,
@@ -339,6 +342,7 @@ pub open spec fn selected_member<'a, V, S, E,
         && component@ == key@ && id@ == "key:"@ + key@
 }
 
+#[verifier::prophetic]
 pub open spec fn selected_members<'a, V, S, E,
     F: Fn(&'a V, usize, &str, String, S) -> Result<S, E>>(
     items: Seq<(&'a String, &'a V)>, count: int, token: &str,
@@ -531,6 +535,7 @@ pub fn select_array_child<'a, V, S, E, F>(
     child(value, depth, index, selection_identity(false, index, name), initial)
 }
 
+#[verifier::prophetic]
 pub open spec fn same_members<'a, V, F: Fn(&'a V, &'a V) -> bool>(
     left: Seq<(&'a String, &'a V)>, right: Seq<(&'a String, &'a V)>, equal: F,
 ) -> bool {
@@ -539,6 +544,7 @@ pub open spec fn same_members<'a, V, F: Fn(&'a V, &'a V) -> bool>(
             && equal.ensures((left[i].1, right[i].1), true)
 }
 
+#[verifier::prophetic]
 pub open spec fn different_members<'a, V, F: Fn(&'a V, &'a V) -> bool>(
     left: Seq<(&'a String, &'a V)>, right: Seq<(&'a String, &'a V)>, equal: F,
 ) -> bool {
