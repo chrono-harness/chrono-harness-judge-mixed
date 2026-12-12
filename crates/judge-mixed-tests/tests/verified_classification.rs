@@ -21,6 +21,50 @@ use vstd::vpanic as panic;
 mod release_observation;
 
 verus! {
+pub fn release_workflow() -> &'static str {
+    include_str!("../../../.github/workflows/release.yml")
+}
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn release_exercises_the_binary_before_upload() {
+    let workflow: serde_yaml::Value = serde_yaml::from_str(release_workflow()).unwrap();
+    let steps = workflow["jobs"]["build"]["steps"].as_sequence().unwrap();
+    let build = steps.iter().position(|s| s["run"].is_string()).unwrap();
+    let observer = &steps[build];
+    assert!(observer.get("if").is_none());
+    assert_eq!(observer["shell"], "bash");
+    assert_eq!(observer["env"]["PLATFORM"], "${{ matrix.platform }}");
+    assert_eq!(
+        observer["env"]["CARGO_TARGET_DIR"],
+        "${{ runner.temp }}/target"
+    );
+    assert_eq!(
+        observer["run"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "set -euo pipefail",
+            "cargo build --release --locked --manifest-path crates/judge-mixed/Cargo.toml",
+            "cargo run --quiet --release --locked --manifest-path crates/judge-mixed-tests/Cargo.toml --example release_observation -- --build",
+        ]
+    );
+    let upload = &steps[build + 1];
+    assert!(
+        upload["uses"]
+            .as_str()
+            .unwrap()
+            .starts_with("actions/upload-artifact@")
+    );
+    assert_eq!(upload["with"]["name"], "${{ matrix.platform }}");
+    assert_eq!(upload["with"]["path"], "${{ runner.temp }}/dist/");
+    assert_eq!(upload["with"]["if-no-files-found"], "error");
+}
+
+verus! {
 #[cfg(verus_keep_ghost)]
 fn chosen_handler_keeps_its_input_and_row_identity_keeps_its_type(command:policy::DataCommand, input:u8, text:&str) {
     let docs=|i:u8| -> (r:(u8,u8)) ensures r==(1u8,i) { (1u8,i) };
