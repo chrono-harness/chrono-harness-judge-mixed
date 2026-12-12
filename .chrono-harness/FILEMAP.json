@@ -698,8 +698,13 @@
         }
       ],
       "verification": {
-        "role": "data",
-        "roots": []
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
+            "operation": "verify.mixed-classification-tests"
+          }
+        ]
       }
     },
     {
