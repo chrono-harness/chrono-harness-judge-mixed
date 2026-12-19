@@ -1,22 +1,35 @@
-# chrono-harness-judge-mixed 使用说明
+<a id="chrono-harness-judge-mixed-使用说明"></a>
+# Working with chrono-harness-judge-mixed
 
-组件的用途、开发仓库和示例见 [Chrono Harness 用户与开发者入口](https://github.com/chrono-harness/chrono-harness-main)。
+[简体中文](USAGE.zh-CN.md) · [Product guide](../README.md) · [Project instructions](../CLAUDE.md) · [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)
 
-识别规则和产品的混合变更。
+Mixed identifies changes that affect both policy and product. Use `dev` for everyday development and PRs. Stable releases come from `main`.
 
-开发分支为 `dev`。日常 PR 合入开发分支，正式版从 `main` 发布。
+## Set up a checkout
 
-首次检出运行 `mise trust` 和 `mise run harness-setup`。本仓默认安装策略为 `pinned`。固定配方读取 [.config/mise/conf.d/chrono-harness.toml](../.config/mise/conf.d/chrono-harness.toml)。模板答案 `tool_versions` 可以为每个工具选择 stable、preview 或精确标签。临时运行 `CHRONO_TOOL_CHANNEL=preview mise run harness-setup` 会为已选组织工具安装各自最新测试版，也可以把 `preview` 换成 `stable` 或精确的 `v` 标签。再次运行普通安装即可恢复本仓选择。本仓 CI 由 `.chrono-harness/ci/install.sh` 安装登记的检查工具。各分支、标签和 detached HEAD 使用相同规则。
+Run these commands from the repository root on first checkout.
 
-开始任务时运行 `mise run harness-setup` 刷新根指南，成功后重新阅读本仓的 `AGENTS.md` 或 `CLAUDE.md`。完整规则和本仓开发步骤见根 [CLAUDE.md](../CLAUDE.md)。
+```sh
+mise trust
+mise run harness-setup
+```
 
-用 `mise exec -- chrono-pr pr-reminders` 查看本地提醒，再运行 `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` 查询 GitHub。
+At the start of a task run `mise run harness-setup` to install selected tools and refresh the root guide. After success reread [AGENTS.md](../AGENTS.md), the alias for CLAUDE.md. If installation fails, check platform support, the download diagnostic and the pinned checksum. A failed rule download preserves the existing instructions. Restore connectivity and repeat setup.
 
-## 本仓验证
+The default `pinned` policy uses the [mise recipe](../.config/mise/conf.d/chrono-harness.toml). In [template answers](template-answers.yml), `tool_versions` selects stable, preview or an exact tag per tool. To temporarily install each selected organization tool's latest preview, run `CHRONO_TOOL_CHANNEL=preview mise run harness-setup`. Substitute `stable` or an exact `v` tag as needed. Run ordinary setup to restore repository choices. [CI installation](ci/install.sh) uses registered check tools. Branches, tags and detached HEAD follow the same rules.
 
-产品位于 [`crates/judge-mixed`](../crates/judge-mixed)。原生测试位于 [`crates/judge-mixed-tests`](../crates/judge-mixed-tests)。在仓库根目录运行 `mise exec -- ./check.sh` 执行本仓的检查。 本仓按 Git 变更执行已登记的分类证明、独立边界预期和原生行为测试。GitHub 汇总核对同一固定候选的单元原件。
+<a id="本仓验证"></a>
+## Verify a change
 
-要切换项目语言，在干净的工作区运行以下命令选择英文或简体中文。将生成文件和答案一起提交。
+From the repository root run `mise exec -- ./check.sh`. The Git change set selects classification proofs, independent boundary expectations and native behavior tests. See the [product](../crates/judge-mixed) and [native tests](../crates/judge-mixed-tests).
+
+Without arguments the script installs registered tools and runs `chrono-harness check` with the caller's PATH. The check source defaults to `local`. With arguments it passes them to the registered Host Bootstrap seed for the [native check](ci/native-check.json).
+
+On failure read the first diagnostic and check the base and candidate commits. Repair the registration or input and repeat the check. GitHub's `check` verifies unit results for the same fixed candidate. Use `mise exec -- chrono-pr pr-reminders` for local reminders. Query GitHub with `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA`, replacing NUMBER and SHA with the PR number and full head commit.
+
+## Change the template language
+
+In a clean worktree select English or Simplified Chinese with the command below. Commit generated files with the answers.
 
 ```sh
 uvx --from copier==9.19.1 copier update --vcs-ref :current: --answers-file .chrono-harness/template-answers.yml --skip-answered --ask language
