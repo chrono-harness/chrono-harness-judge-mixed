@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "repository": "chrono-harness/chrono-harness-judge-mixed",
+  "requirements": [
+    {
+      "id": "judge-mixed/membership-and-source",
+      "title": "普通成员登记与源码一起变更",
+      "behavior": "新增源码及对应 FILEMAP 成员行属于正常入册，按显式影响选测。",
+      "acceptance": [
+        "未更改政策语义时，检查运行该项选中的测试，报告不含 W_MIXED_JUDGE_PRODUCT。"
+      ],
+      "requires": [
+        "judge-mixed/mixed-evidence-binding",
+        "judge-filemap/impact-result-witnesses"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
+        "https://github.com/chrono-harness/chrono-harness-judge-filemap/issues/19",
+        "https://github.com/chrono-harness/chrono-harness-example/pull/205",
+        "https://github.com/chrono-harness/chrono-harness-judge-filemap/issues/19#issuecomment-7161817404"
+      ]
+    },
+    {
+      "id": "judge-mixed/mixed-change-warning",
+      "title": "有有效集成证据的混合变更",
+      "behavior": "规则语义和产品同时变化且集成证据有效时，保留混合变更警告，继续其余适用判断。",
+      "acceptance": [
+        "仅有 W_MIXED_JUDGE_PRODUCT 时退出 0。仍有业务错误时报告原错误及其退出状态。"
+      ],
+      "requires": [
+        "judge-mixed/mixed-evidence-binding",
+        "judge-workflow/full-host-delivery-certificate"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-example/actions/runs/45385225764",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8#issuecomment-7127309926"
+      ]
+    },
+    {
+      "id": "judge-mixed/mixed-evidence-binding",
+      "title": "绑定混合判断的成本和集成证据",
+      "behavior": "用实际宿主的政策改动、产品改动、前置影响和成本输入对照同一固定提交对及集成结果。",
+      "acceptance": [
+        "合法混合改动可以回溯两端原始成本及影响记录，故意替换其他候选的前置报告会被拒绝。"
+      ],
+      "requires": [
+        "judge-cost/cost-record-provenance",
+        "judge-mixed/mixed-policy-change"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8"
+      ]
+    },
+    {
+      "id": "judge-mixed/mixed-policy-change",
+      "title": "识别同时改变政策与产品的提交",
+      "behavior": "按宿主登记的 surface、semantic_fields 和两端 DELTA 区分普通成员变化、规则语义与产品变化。混合变更应显示前后影响、成本及适用集成要求。",
+      "acceptance": [
+        "普通文件入册与新增源码一起提交时保持 membership 分类。修改真正参与裁决的规则字段并同时改产品时输出 W_MIXED_JUDGE_PRODUCT。",
+        "配置中未选的判官不会新增门槛。各类发现保留实际来源，警告和错误分别决定退出结果。"
+      ],
+      "details": "规则分类读取 FILEMAP.surface 和登记的 semantic_fields 所指字段，按登记的 JSON 指针解释语义。可替换的判官分别保留自己产生的发现。registration 报 E_UNREGISTERED、E_SNAPSHOT_DIRTY，filemap 报 E_DANGLING_EDGE，routes 报 E_ROUTE_MISSING、E_ROUTE_AMBIGUOUS，projects 报 E_TEST_PAIR、E_TEST_FAILED，cost 报 W_COST_UNKNOWN，workflow 报 E_BRANCH_STALE、E_INTEGRATION_REQUIRED。mixed 汇总变更证据并显示 W_MIXED_JUDGE_PRODUCT，不能用一个警告吞掉独立错误。",
+      "requires": []
+    }
+  ],
+  "deliveries": []
+}
