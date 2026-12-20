@@ -87,9 +87,9 @@ pub const DEPLOYED_CI_INSTALLER: &'static str = include_str!("install.sh");
 pub const DEPLOYED_TOOL_INSTALLER: &'static str = concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"), "\0", include_str!("../setup-maintenance.sh"));
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "4c0c8c64845097a866f62a27c1ee67a7186569b2d62e6fc406c60044bbf2041e"@),
+    ensures accepted == (digest@ == "574b347ff413bec524b5b7a030231c7f7c7da55a20b69857097db15759e7cdfc"@),
 {
-    *digest == "4c0c8c64845097a866f62a27c1ee67a7186569b2d62e6fc406c60044bbf2041e".to_string()
+    *digest == "574b347ff413bec524b5b7a030231c7f7c7da55a20b69857097db15759e7cdfc".to_string()
 }
 
 pub const DEPLOYED_ROADMAP: (&'static str, &'static str) = (include_str!("../../.github/roadmap.cjs"), include_str!("../../.github/workflows/issue-roadmap.yml"));
