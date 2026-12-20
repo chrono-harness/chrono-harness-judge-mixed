@@ -678,12 +678,14 @@ struct Members<'a>(serde_json::map::Iter<'a>);
 
 #[cfg(not(verus_keep_ghost))]
 impl<'a> ObjectCursor<'a, Value> for Members<'a> {
+    // verus-boundary 15bcc27a73c4c7558f10a5f92e247768bc8d2186553168145000496dcc1dcb65 Advance serde_json's borrowed object iterator, assumed to expose each member once in iteration order.
     fn next_pair(&mut self) -> Option<(&'a String, &'a Value)> {
         self.0.next()
     }
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary eca8d7a6b9b1828e18d01d105cf1ea0e4f8fba1631ae2eaad69340f93ecb8ccc Expose the serde_json variant and borrowed map cursor or array slice to the verified traversal.
 fn node(value: &Value) -> Node<'_, Members<'_>, Value> {
     match value {
         Value::Object(map) => Node::Object(Members(map.iter())),
@@ -693,23 +695,21 @@ fn node(value: &Value) -> Node<'_, Members<'_>, Value> {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 5b7086adcd15dc3657a8d9bc51eaaba881209e93d97840b6bba8e81b8af5a010 Collect the escaped characters produced by policy::child_pointer into a native UTF-8 string.
 fn child_pointer(parent: &str, key: &str) -> String {
     policy::child_pointer(parent, key).into_iter().collect()
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d061c247b1b4eca4cd688a3da899f5e1de42a2d004678f92db49f29f6a6d33f4 Convert decoded character vectors to UTF-8 strings, preserving the error selected by decode_pointer and pointer_error.
 fn tokens(pointer: &str) -> Result<Vec<String>, String> {
-    use policy::{PointerError, decode_pointer};
-    match decode_pointer(pointer) {
-        Ok(parts) => Ok(parts.into_iter().map(String::from_iter).collect()),
-        Err(PointerError::Prefix) => Err("E_SEMANTIC_POINTER: expected / prefix".into()),
-        Err(PointerError::Escape) => {
-            Err(format!("E_SEMANTIC_POINTER: invalid escape in {pointer}"))
-        }
-    }
+    policy::decode_pointer(pointer)
+        .map(|parts| parts.into_iter().map(String::from_iter).collect())
+        .map_err(|error| policy::pointer_error(error, pointer))
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 1094d84bf354793fe3543d35af95cde524354b397f2ddaa71a99d3916b311f22 Supply JSON member lookups and escaped pair serialization to row_ids_from, which resolves identity and duplicates.
 fn row_ids(rows: &[Value], pointer: &str, workflow: bool) -> Result<Option<Vec<String>>, String> {
     row_ids_from(
         rows,
@@ -723,6 +723,7 @@ fn row_ids(rows: &[Value], pointer: &str, workflow: bool) -> Result<Option<Vec<S
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a2ac56057b1065ca31165dadd5823e69a4c7694bea743ba2570a03ec2ba54989 Bind recursive serde_json child conversion and serialization to normalize_node, which determines traversal and ordering.
 fn normalized(value: &Value, pointer: &str, workflow: bool) -> Result<Value, String> {
     let normal = normalize_node(
         node(value),
@@ -737,6 +738,7 @@ fn normalized(value: &Value, pointer: &str, workflow: bool) -> Result<Value, Str
 type Selections = BTreeMap<Vec<String>, Selection<Value>>;
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d89f7970f5d01d1d4be5b4f147a164cd5cbfc55834c5d36326ed98444aa6d03d Supply borrowed JSON children and materialize selected JSON values for select_node and record_selection.
 fn select(
     value: &Value,
     parts: &[String],
@@ -779,11 +781,13 @@ fn select(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 483dd58498763fa577f9c332dd5cbdb4154fd7e58fff804a2a61bf978b722ec6 Supply serde_json scalar equality and borrowed children to equal_nodes for structural comparison.
 fn equal_normalized(before: &Value, after: &Value) -> bool {
     equal_nodes(node(before), node(after), equal_normalized, |a, b| a == b)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary bef5186ae5422e36db2b56a2ec128fa6e39a33e1769a3895c5dd0f9a7d03a6e5 Read selected JSON values by ordered map keys and encode semantic_change rows. selected_sides, difference and changed_items determine membership.
 pub fn changes(
     before: Option<&Value>,
     after: Option<&Value>,
