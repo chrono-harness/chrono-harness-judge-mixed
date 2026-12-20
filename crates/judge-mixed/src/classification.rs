@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use vstd::string::StringExecFns;
 
 verus! {
 /// Both consumers report the first invalid endpoint in baseline, candidate order.
@@ -48,6 +49,28 @@ pub(crate) enum PathFailure<E> {
     Unregistered,
     MissingDocument,
     Semantic(E),
+}
+
+pub(crate) fn path_error(error: PathFailure<String>, path: &str) -> (reason: String)
+    ensures match error {
+        PathFailure::Unregistered => reason@ == "E_SURFACE_REFERENCE: no registration for "@ + path@,
+        PathFailure::MissingDocument => reason@ == "E_SEMANTIC_INPUT: missing named document "@ + path@,
+        PathFailure::Semantic(e) => reason == e,
+    },
+{
+    match error {
+        PathFailure::Semantic(e) => e,
+        PathFailure::Unregistered => {
+            let mut text = String::from_str("E_SURFACE_REFERENCE: no registration for ");
+            text.append(path);
+            text
+        },
+        PathFailure::MissingDocument => {
+            let mut text = String::from_str("E_SEMANTIC_INPUT: missing named document ");
+            text.append(path);
+            text
+        },
+    }
 }
 
 pub open spec fn rule_surface(surface: Option<&String>) -> bool {
@@ -187,22 +210,13 @@ pub(crate) fn classify_path<'a, 'd, V: 'd, T, E, F>(
 #[cfg(not(verus_keep_ghost))]
 use super::{Documents, classify_endpoints};
 #[cfg(not(verus_keep_ghost))]
-use crate::verified_classification::{DocumentPaths, required_paths};
+use crate::verified_classification::required_paths;
 #[cfg(not(verus_keep_ghost))]
 use serde::Deserialize;
 #[cfg(not(verus_keep_ghost))]
 use serde_json::Value;
 #[cfg(not(verus_keep_ghost))]
-use std::collections::BTreeSet;
-#[cfg(not(verus_keep_ghost))]
 use std::io::Read;
-
-#[cfg(not(verus_keep_ghost))]
-impl Endpoint {
-    pub(super) fn patterns(&self, other: &Self) -> BTreeSet<(String, String, String)> {
-        crate::verified_classification::patterns(&self.semantic_fields, &other.semantic_fields)
-    }
-}
 
 #[cfg(not(verus_keep_ghost))]
 #[derive(Deserialize)]
@@ -225,15 +239,7 @@ struct DocumentSelection {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(super) fn endpoint_paths<'a>(
-    a: &'a Endpoint,
-    b: &'a Endpoint,
-    delta: &'a [Delta],
-) -> DocumentPaths<'a> {
-    required_paths(&a.semantic_fields, &b.semantic_fields, delta)
-}
-
-#[cfg(not(verus_keep_ghost))]
+// verus-boundary 8799d1fd58375b8d2c09d7c9055ea4ec84753a0a86cdf45161ec7ec77c99717c Read bytes and deserialize the caller's JSON type with serde_json. decode_input admits the length and preserves read failures.
 pub(crate) fn read<T: serde::de::DeserializeOwned>(input: impl Read) -> Result<T, String> {
     crate::verified_classification::decode_input(
         || {
@@ -250,6 +256,7 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(input: impl Read) -> Result<T
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 049479e45d90521592be40a4da804ddc6b7282c017ef24e91bf4bd21e59798c4 Deserialize DocumentSelection and serialize the required_paths result with serde_json.
 pub fn document_paths(input: impl Read) -> Result<Value, String> {
     let request: DocumentSelection = read(input)?;
     let paths = required_paths(&request.base, &request.candidate, &request.delta);
@@ -258,6 +265,7 @@ pub fn document_paths(input: impl Read) -> Result<Value, String> {
 
 /// Evaluate caller-provided endpoint data without inspecting the filesystem.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 2071ee60a8cbd9f594ecf6e783dca26779ef9e8383ee3f23bf591e92b226eff9 Decode caller JSON and encode classification rows. validate_endpoints checks both inputs before classification.
 pub fn query(input: impl Read) -> Result<Value, String> {
     let q: Query = read(input)?;
     validate_endpoints(

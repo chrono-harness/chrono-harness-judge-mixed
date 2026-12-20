@@ -1,8 +1,8 @@
 #![allow(unexpected_cfgs)]
 #[cfg(verus_keep_ghost)]
-use super::DataCommand;
+use super::{DataCommand, Route};
 #[cfg(not(verus_keep_ghost))]
-use chrono_judge_mixed::DataCommand;
+use chrono_judge_mixed::{DataCommand, Route};
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
@@ -28,9 +28,38 @@ pub fn run_data<I,T,D,P,R,C>(command: DataCommand, input:I, documents:D, plan:P,
         DataCommand::Classify => classify(input),
     }
 }
+
+/// Each admitted command invokes exactly the selected interface with its original argument.
+pub fn dispatch<'a,V,D,U,X>(route: Route<'a>, version: V, data: D, usage: U, delegate: X)
+    -> (status: u8)
+    where V: FnOnce() -> u8, D: FnOnce(DataCommand) -> u8, U: FnOnce(&'a str), X: FnOnce(bool) -> u8,
+    requires match route {
+        Route::Version => version.requires(()),
+        Route::Data(Ok(command)) => data.requires((command,)),
+        Route::Data(Err(label)) => usage.requires((label,)),
+        Route::Prepare => delegate.requires((true,)),
+        Route::Pipeline => delegate.requires((false,)),
+    },
+    ensures match route {
+        Route::Version => version.ensures((),status),
+        Route::Data(Ok(command)) => data.ensures((command,),status),
+        Route::Data(Err(_)) => status == 2,
+        Route::Prepare => delegate.ensures((true,),status),
+        Route::Pipeline => delegate.ensures((false,),status),
+    },
+{
+    match route {
+        Route::Version => version(),
+        Route::Data(Ok(command)) => data(command),
+        Route::Data(Err(label)) => { usage(label); 2 }
+        Route::Prepare => delegate(true),
+        Route::Pipeline => delegate(false),
+    }
+}
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a16e301651f824d9739ca5ceaea4fd6934a39e31501302b8032517efb14050ac Read OS arguments and streams, write JSON or execute the selected process. route, dispatch, run_data and data_exit govern selection and status.
 fn main() -> std::process::ExitCode {
     use std::io::Write;
     use std::os::unix::process::CommandExt;
@@ -39,8 +68,9 @@ fn main() -> std::process::ExitCode {
     let mut args = arguments.iter();
     let name = args.next().and_then(|arg| arg.to_str());
     let route = chrono_judge_mixed::route(name, args.len());
-    let prepare = match route {
-        chrono_judge_mixed::Route::Version => {
+    dispatch(
+        route,
+        || {
             let mut out = std::io::stdout().lock();
             let written = out.write_all(
                 concat!("chrono-judge-mixed ", env!("CARGO_PKG_VERSION"), "\n").as_bytes(),
@@ -53,18 +83,9 @@ fn main() -> std::process::ExitCode {
                     "chrono-judge-mixed: write stdout: {error}"
                 );
             }
-            return status.into();
-        }
-        chrono_judge_mixed::Route::Prepare => true,
-        chrono_judge_mixed::Route::Pipeline => false,
-        chrono_judge_mixed::Route::Data(selected) => {
-            let command = match selected {
-                Ok(command) => command,
-                Err(label) => {
-                    eprintln!("E_USAGE: {label} reads one JSON object from stdin");
-                    return 2.into();
-                }
-            };
+            status
+        },
+        |command| {
             let input = std::io::stdin().lock();
             let result = run_data(
                 command,
@@ -86,26 +107,30 @@ fn main() -> std::process::ExitCode {
             if let Some(error) = error {
                 eprintln!("{error}");
             }
-            return status.into();
-        }
-    };
-    let (status, program, error) =
-        chrono_judge_mixed::delegation_failure(std::env::current_exe, |executable| {
-            let request = chrono_judge_mixed::invocation(
-                prepare,
-                &executable,
-                env!("CARGO_PKG_VERSION"),
-                &arguments,
-            );
-            let mut command = Command::new(request.program);
-            command
-                .args(request.prefix.iter().map(|arg| match arg {
-                    chrono_judge_mixed::Argument::Text(text) => std::ffi::OsStr::new(text),
-                    chrono_judge_mixed::Argument::Executable(path) => path.as_os_str(),
-                }))
-                .args(request.forwarded);
-            (request.program, command.exec())
-        });
-    eprintln!("{program}: {error}");
-    status.into()
+            status
+        },
+        |label| eprintln!("E_USAGE: {label} reads one JSON object from stdin"),
+        |prepare| {
+            let (status, program, error) =
+                chrono_judge_mixed::delegation_failure(std::env::current_exe, |executable| {
+                    let request = chrono_judge_mixed::invocation(
+                        prepare,
+                        &executable,
+                        env!("CARGO_PKG_VERSION"),
+                        &arguments,
+                    );
+                    let mut command = Command::new(request.program);
+                    command
+                        .args(request.prefix.iter().map(|arg| match arg {
+                            chrono_judge_mixed::Argument::Text(text) => std::ffi::OsStr::new(text),
+                            chrono_judge_mixed::Argument::Executable(path) => path.as_os_str(),
+                        }))
+                        .args(request.forwarded);
+                    (request.program, command.exec())
+                });
+            eprintln!("{program}: {error}");
+            status
+        },
+    )
+    .into()
 }

@@ -36,6 +36,28 @@
             "version": "0.2026.12.06.d8ac11a",
             "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
           }
+        },
+        "verify_roadmap_adapters": {
+          "operation": "verify.roadmap-adapters",
+          "tool": "verus",
+          "argv": [
+            "--crate-type=lib",
+            "--no-cheating",
+            "--no-external-by-default",
+            "--num-threads",
+            "2",
+            "--output-json",
+            "--compile",
+            "--emit=link={operation_state}/verify.roadmap-adapters.rlib,dep-info={operation_state}/verify.roadmap-adapters.rlib.d",
+            ".chrono-harness/ci/host_adapters.rs",
+            "-o",
+            "{operation_state}/verify.roadmap-adapters.rlib",
+            "-Zchecksum-hash-algorithm=sha256"
+          ],
+          "output_contract": {
+            "version": "0.2026.12.06.d8ac11a",
+            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
+          }
         }
       },
       "language": "rust"
@@ -48,6 +70,14 @@
       "root": "crates/judge-mixed-tests",
       "tests_for": "judge-mixed",
       "actions": {
+        "contracts": {
+          "operation": "validate.judge-mixed-contracts",
+          "tool": "chrono-judge-registration",
+          "argv": [
+            "rust-contracts",
+            ".chrono-harness/config.json"
+          ]
+        },
         "verify_classification": {
           "operation": "verify.mixed-classification-tests",
           "tool": "verus",
@@ -77,28 +107,6 @@
             "./check.sh",
             "--native"
           ]
-        },
-        "verify_roadmap_adapters": {
-          "operation": "verify.roadmap-adapters",
-          "tool": "verus",
-          "argv": [
-            "--crate-type=lib",
-            "--no-cheating",
-            "--no-external-by-default",
-            "--num-threads",
-            "2",
-            "--output-json",
-            "--compile",
-            "--emit=link={operation_state}/verify.roadmap-adapters.rlib,dep-info={operation_state}/verify.roadmap-adapters.rlib.d",
-            ".chrono-harness/ci/host_adapters.rs",
-            "-o",
-            "{operation_state}/verify.roadmap-adapters.rlib",
-            "-Zchecksum-hash-algorithm=sha256"
-          ],
-          "output_contract": {
-            "version": "0.2026.12.06.d8ac11a",
-            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
-          }
         }
       },
       "language": "rust"

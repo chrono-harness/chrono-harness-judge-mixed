@@ -66,6 +66,25 @@ fn release_exercises_the_binary_before_upload() {
 
 verus! {
 #[cfg(verus_keep_ghost)]
+fn bad_arguments_and_diagnostics_keep_their_meaning(path: &str) {
+    let rejected = policy::cli::dispatch(
+        policy::route(Some("report-v1"), 1),
+        || 11u8,
+        |_command: policy::DataCommand| 12u8,
+        |_label: &str| (),
+        |_prepare: bool| 13u8,
+    );
+    assert(rejected == 2);
+    let missing = policy::classification::path_error(
+        policy::classification::PathFailure::MissingDocument, path);
+    assert(missing@ == "E_SEMANTIC_INPUT: missing named document "@ + path@);
+    let invalid = policy::pointer_error(policy::PointerError::Escape, path);
+    assert(invalid@ == "E_SEMANTIC_POINTER: invalid escape in "@ + path@);
+    let costs = policy::cost_coverage(Some((0, policy::CostSide::After)));
+    assert(costs matches Err((0, policy::CostSide::After)));
+}
+
+#[cfg(verus_keep_ghost)]
 fn chosen_handler_keeps_its_input_and_row_identity_keeps_its_type(command:policy::DataCommand, input:u8, text:&str) {
     let docs=|i:u8| -> (r:(u8,u8)) ensures r==(1u8,i) { (1u8,i) };
     let plan=|i:u8| -> (r:(u8,u8)) ensures r==(2u8,i) { (2u8,i) };

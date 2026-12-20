@@ -43,9 +43,7 @@ pub fn setup_sequence(commands: &[String], instructions: bool) -> (accepted: boo
         && commands[commands.len() - 1] == "sh .chrono-harness/setup-maintenance.sh".to_string()
 }
 
-pub fn mise_manifest() -> (s: &'static str) {
-    include_str!("../../.config/mise/conf.d/chrono-harness.toml")
-}
+pub const MISE_MANIFEST: &'static str = include_str!("../../.config/mise/conf.d/chrono-harness.toml");
 
 /// The template renders these same rows into both mise platform tables.
 pub fn installed_asset(linux: bool) -> (fields: (&'static str, usize))
@@ -80,35 +78,23 @@ pub fn installed_pattern(is_version: bool) -> (pattern: &'static str)
 }
 
 /// Bind the native check to this host's registered proof compilation.
-pub fn native_check_script() -> &'static str {
-    include_str!("../../check.sh")
-}
+pub const NATIVE_CHECK_SCRIPT: &'static str = include_str!("../../check.sh");
 
-pub fn installed_config() -> (s: &'static str) {
-    include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
-}
+pub const INSTALLED_CONFIG: &'static str = include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml");
 
-pub fn deployed_ci_installer() -> &'static str {
-    include_str!("install.sh")
-}
+pub const DEPLOYED_CI_INSTALLER: &'static str = include_str!("install.sh");
 
-pub fn deployed_tool_installer() -> (source: &'static str) {
-    concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"), "\0", include_str!("../setup-maintenance.sh"))
-}
+pub const DEPLOYED_TOOL_INSTALLER: &'static str = concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"), "\0", include_str!("../setup-maintenance.sh"));
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "544a714c8bd995aba8f8579cbb83dceb01b2f4ec39c8de45b1a10cad15876756"@),
+    ensures accepted == (digest@ == "4c0c8c64845097a866f62a27c1ee67a7186569b2d62e6fc406c60044bbf2041e"@),
 {
-    *digest == "544a714c8bd995aba8f8579cbb83dceb01b2f4ec39c8de45b1a10cad15876756".to_string()
+    *digest == "4c0c8c64845097a866f62a27c1ee67a7186569b2d62e6fc406c60044bbf2041e".to_string()
 }
 
-pub fn deployed_roadmap() -> (&'static str, &'static str) {
-    (include_str!("../../.github/roadmap.cjs"), include_str!("../../.github/workflows/issue-roadmap.yml"))
-}
+pub const DEPLOYED_ROADMAP: (&'static str, &'static str) = (include_str!("../../.github/roadmap.cjs"), include_str!("../../.github/workflows/issue-roadmap.yml"));
 
-pub fn deployed_roadmap_lock() -> &'static str {
-    include_str!("../../.github/workflows/actions.lock")
-}
+pub const DEPLOYED_ROADMAP_LOCK: &'static str = include_str!("../../.github/workflows/actions.lock");
 
 /// The native caller hashes the actual UTF-8 bytes embedded above.
 pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
@@ -118,14 +104,14 @@ pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
 }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(test)]
 mod native {
     use super::*;
     use serde_yaml::Value;
 
     #[test]
     fn hosted_installer_consumes_the_fixed_component_executables() {
-        let source = deployed_ci_installer();
+        let source = DEPLOYED_CI_INSTALLER;
         assert!(source.contains(r#"ci-install-component-v1 "$directory/component.json""#));
         let request: serde_json::Value =
             serde_json::from_str(include_str!("component.json")).unwrap();
@@ -145,7 +131,7 @@ mod native {
     #[test]
     fn native_check_uses_the_registered_product_and_consumers() {
         assert_eq!(
-            native_check_script().lines().last().unwrap(),
+            NATIVE_CHECK_SCRIPT.lines().last().unwrap(),
             r#"exec ".chrono-harness/ci/seeds/$asset" component-check-v1 "$0" "${BASH_VERSINFO[0]}" --bash-messages "${messages[@]}" .chrono-harness/ci/native-check.json "$@""#
         );
         let recipe: serde_json::Value =
@@ -172,7 +158,7 @@ mod native {
     #[test]
     fn deployed_tool_installer_matches_the_selected_template() {
         use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(deployed_tool_installer().as_bytes())
+        let digest = Sha256::digest(DEPLOYED_TOOL_INSTALLER.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
@@ -226,7 +212,7 @@ mod native {
 
     #[test]
     fn installed_assets_use_the_verified_platforms() {
-        let document: toml::Value = toml::from_str(installed_config()).unwrap();
+        let document: toml::Value = toml::from_str(INSTALLED_CONFIG).unwrap();
         assert_eq!(
             document["vars"]["chrono_selection"].as_str(),
             Some("{{ config_root }}/.chrono-harness/state/tool-selection/versions.toml")
@@ -335,7 +321,7 @@ mod native {
 
     #[test]
     fn release_verifier_requires_one_pinned_revision() {
-        let (_, workflow) = deployed_roadmap();
+        let (_, workflow) = DEPLOYED_ROADMAP;
         let prefix = "        uses: chrono-harness/chrono-harness-host-release@";
         let original = workflow
             .lines()
@@ -442,9 +428,9 @@ mod native {
 
     #[test]
     fn locked_roadmap_rejects_changes_to_its_deployment_contract() {
-        let (script, workflow) = deployed_roadmap();
+        let (script, workflow) = DEPLOYED_ROADMAP;
         let script_hash = roadmap_digest(script);
-        let lock = deployed_roadmap_lock();
+        let lock = DEPLOYED_ROADMAP_LOCK;
         let accepted = |candidate: &str, lock: &str| {
             roadmap_structure(candidate, lock)
                 .is_some_and(|structure| roadmap_matches(&script_hash, &roadmap_digest(&structure)))
@@ -474,9 +460,9 @@ mod native {
 
     #[test]
     fn deployed_roadmap_matches_the_selected_template() {
-        let (script, workflow) = deployed_roadmap();
+        let (script, workflow) = DEPLOYED_ROADMAP;
         let script_hash = roadmap_digest(script);
-        let structure = roadmap_structure(workflow, deployed_roadmap_lock())
+        let structure = roadmap_structure(workflow, DEPLOYED_ROADMAP_LOCK)
             .expect("the roadmap action references must belong to their GitHub workflow lock");
         let workflow_hash = roadmap_digest(&structure);
         assert!(
@@ -525,7 +511,7 @@ mod native {
 
     #[test]
     fn mise_installs_the_selected_tools_before_refreshing_instructions() {
-        let original = mise_manifest();
+        let original = MISE_MANIFEST;
         let selected = true;
         assert!(setup_matches(original, selected));
         assert!(!setup_matches(

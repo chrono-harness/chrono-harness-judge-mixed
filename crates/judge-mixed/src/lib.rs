@@ -62,6 +62,7 @@ type Classification<'a> =
     policy::Classification<'a, policy::RuleChange<'a, Value>, policy::PathSurfaces<'a>>;
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 31ec50c70adb51195b60f0f30eceea516df773a53c2dca7faf59396c4a961397 Bind serde_json documents and ordered map iteration to classify_path and classified_paths. path_error supplies diagnostics.
 fn classify_endpoints<'a>(
     a: &'a Endpoint,
     b: &'a Endpoint,
@@ -69,7 +70,9 @@ fn classify_endpoints<'a>(
     before: &Documents,
     after: &Documents,
 ) -> Result<Classification<'a>, String> {
-    let patterns: Vec<_> = a.patterns(b).into_iter().collect();
+    let patterns: Vec<_> = policy::patterns(&a.semantic_fields, &b.semantic_fields)
+        .into_iter()
+        .collect();
     let accumulated = verified_classification::classified_paths(delta.len(), |i| {
         let d = &delta[i];
         use classification::PathFailure;
@@ -85,15 +88,7 @@ fn classify_endpoints<'a>(
                     .map_err(PathFailure::Semantic)
             },
         )
-        .map_err(|failure| match failure {
-            PathFailure::Unregistered => {
-                format!("E_SURFACE_REFERENCE: no registration for {}", d.path)
-            }
-            PathFailure::MissingDocument => {
-                format!("E_SEMANTIC_INPUT: missing named document {}", d.path)
-            }
-            PathFailure::Semantic(error) => error,
-        })
+        .map_err(|failure| classification::path_error(failure, &d.path))
     })?;
     let (rule_paths, changes) = accumulated.rules.into_iter().unzip();
     let (product_paths, product_changes) = accumulated.products.into_iter().unzip();
@@ -106,6 +101,7 @@ fn classify_endpoints<'a>(
 }
 /// Publish the classification for the same interpreted inputs used by classify-v1.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b0f8804ae1becb633d294fe1181df7c5299d4b34af43ebbd321a6d146994c914 Serialize the checked costed classification with serde_json and propagate encoding errors.
 pub fn produce(
     a: &Endpoint,
     b: &Endpoint,
@@ -119,6 +115,7 @@ pub fn produce(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary df22877bcb014663e9b6d6f8ecb8d5fa1c251cae56e42179b744102f52859e93 Observe schema and key presence in serde_json maps. checked_costs and first_missing_cost select the outcome and cost_coverage enforces it.
 fn costed_classification<'a>(
     a: &'a Endpoint,
     b: &'a Endpoint,
@@ -143,14 +140,13 @@ fn costed_classification<'a>(
                 let node = format!("file:{}", delta[i].path);
                 (previous.get(&node).is_some(), current.get(&node).is_some())
             });
-            match missing {
-                Some((index, side)) => Err(format!(
+            policy::cost_coverage(missing).map_err(|(index, side)| {
+                format!(
                     "E_COST_INPUT: {} lacks changed path file:{}",
                     side.field(),
                     delta[index].path
-                )),
-                None => Ok(()),
-            }
+                )
+            })
         },
     )
 }

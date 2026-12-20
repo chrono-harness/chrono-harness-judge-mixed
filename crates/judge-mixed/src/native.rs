@@ -78,6 +78,7 @@ struct PlanInput {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3b8e90eb09f6ec7e5e632bd66b8dfca2f86b5f238eb4d63fc01e74958c3a40cd Deserialize impact and predecessor JSON and serialize bound_plan. plan_delta and plan_predecessors enforce admission and ordering.
 pub fn plan(input: impl Read) -> Result<Value, String> {
     let q: PlanInput = classification::read(input)?;
     use crate::verified_classification::{bound_plan, same_delta};
@@ -101,7 +102,11 @@ pub fn plan(input: impl Read) -> Result<Value, String> {
         |i| q.prior_costs[i] == q.prior_costs[0],
         || q.prior_costs[0]["binding"] == q.binding,
     )?;
-    let paths = classification::endpoint_paths(&q.base, &q.candidate, &q.delta);
+    let paths = crate::verified_classification::required_paths(
+        &q.base.semantic_fields,
+        &q.candidate.semantic_fields,
+        &q.delta,
+    );
     serde_json::to_value(bound_plan(paths, &q.binding, costs)).map_err(|e| e.to_string())
 }
 
@@ -126,6 +131,7 @@ struct CostContext {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary ecc518f81a6c3b75659f4e5f6743f4706049ceb3835930338d9b6e9fff9c093e Encode the verified report_envelope and its JSON path lists after costed_classification and bind_report.
 pub fn report(input: impl Read) -> Result<Value, String> {
     let q: Report = classification::read(input)?;
     let costed = costed_classification(

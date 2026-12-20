@@ -157,6 +157,22 @@ proof fn invalid_suffix(source: Seq<char>, bad: int, end: int)
 
 pub enum PointerError { Prefix, Escape }
 
+pub fn pointer_error(error: PointerError, pointer: &str) -> (text: String)
+    ensures match error {
+        PointerError::Prefix => text@ == "E_SEMANTIC_POINTER: expected / prefix"@,
+        PointerError::Escape => text@ == "E_SEMANTIC_POINTER: invalid escape in "@ + pointer@,
+    },
+{
+    match error {
+        PointerError::Prefix => String::from_str("E_SEMANTIC_POINTER: expected / prefix"),
+        PointerError::Escape => {
+            let mut message = String::from_str("E_SEMANTIC_POINTER: invalid escape in ");
+            message.append(pointer);
+            message
+        }
+    }
+}
+
 pub fn decode_pointer(pointer: &str) -> (out: Result<Vec<Vec<char>>, PointerError>)
     ensures match out {
         Err(PointerError::Prefix) => pointer@.len() == 0 || pointer@[0] != '/',
@@ -1587,6 +1603,16 @@ impl CostSide {
             Self::After => name@ == "declared_after"@,
         },
     { match self { Self::Before => "declared_before", Self::After => "declared_after" } }
+}
+
+/// A missing cost rejects the report with the side and index selected by the lookup.
+pub fn cost_coverage(missing: Option<(usize, CostSide)>) -> (out: Result<(), (usize, CostSide)>)
+    ensures match missing {
+        Some(row) => out == Err::<(), (usize, CostSide)>(row),
+        None => out == Ok::<(), (usize, CostSide)>(()),
+    },
+{
+    match missing { Some(row) => Err(row), None => Ok(()) }
 }
 
 /// Only look up a row when all preceding DELTA rows have both endpoint entries.

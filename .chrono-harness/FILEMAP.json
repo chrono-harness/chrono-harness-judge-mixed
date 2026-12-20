@@ -120,7 +120,7 @@
     },
     {
       "path": ".chrono-harness/ci/host_adapters.rs",
-      "owner": "host",
+      "owner": "judge-mixed",
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
@@ -1055,10 +1055,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1080,10 +1076,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1105,10 +1097,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1130,10 +1118,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1155,10 +1139,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1180,10 +1160,6 @@
           {
             "path": "crates/judge-mixed/src/verified_classification.rs",
             "operation": "verify.mixed-classification"
-          },
-          {
-            "path": "crates/judge-mixed-tests/tests/verified_classification.rs",
-            "operation": "verify.mixed-classification-tests"
           }
         ]
       }
@@ -1613,6 +1589,7 @@
   "execution_plans": {
     "test:judge-mixed-tests": {
       "operations": [
+        "validate.judge-mixed-contracts",
         "verify.mixed-classification",
         "verify.mixed-classification-tests",
         "verify.roadmap-adapters",
