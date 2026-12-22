@@ -87,9 +87,9 @@ pub const DEPLOYED_CI_INSTALLER: &'static str = include_str!("install.sh");
 pub const DEPLOYED_TOOL_INSTALLER: &'static str = concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"), "\0", include_str!("../setup-maintenance.sh"));
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "574b347ff413bec524b5b7a030231c7f7c7da55a20b69857097db15759e7cdfc"@),
+    ensures accepted == (digest@ == "e99d897a77cabfd49e82a788ff47d7af7e783d8b7eeb590ccfbd2bda289a19f8"@),
 {
-    *digest == "574b347ff413bec524b5b7a030231c7f7c7da55a20b69857097db15759e7cdfc".to_string()
+    *digest == "e99d897a77cabfd49e82a788ff47d7af7e783d8b7eeb590ccfbd2bda289a19f8".to_string()
 }
 
 pub const DEPLOYED_ROADMAP: (&'static str, &'static str) = (include_str!("../../.github/roadmap.cjs"), include_str!("../../.github/workflows/issue-roadmap.yml"));
@@ -212,6 +212,14 @@ mod native {
 
     #[test]
     fn installed_assets_use_the_verified_platforms() {
+        let answers: Value = serde_yaml::from_str(include_str!("../template-answers.yml")).unwrap();
+        assert_eq!(answers["tool_install_channels"], "stable");
+        assert!(answers["tool_versions"].as_mapping().unwrap().is_empty());
+        let request: serde_json::Value =
+            serde_json::from_str(include_str!("../installer/request.json")).unwrap();
+        assert_eq!(request["selection"], "receipt");
+        assert_eq!(request["bind_registered"], true);
+        let tools = request["tools"].as_array().unwrap();
         let document: toml::Value = toml::from_str(INSTALLED_CONFIG).unwrap();
         assert_eq!(
             document["vars"]["chrono_selection"].as_str(),
@@ -223,6 +231,7 @@ mod native {
         );
         let entries = document["tools"].as_table().unwrap();
         assert_eq!(entries.len(), 21);
+        assert_eq!(tools.len(), entries.len());
         for (key, tool) in entries {
             let command = key.strip_prefix("http:").unwrap();
             let repository = match command {
@@ -249,6 +258,12 @@ mod native {
                 "chrono-worktree" => "chrono-harness/chrono-harness-worktree",
                 _ => panic!("unexpected selected tool {command}"),
             };
+            let selected_tool = tools
+                .iter()
+                .find(|row| row["command"] == command)
+                .unwrap_or_else(|| panic!("missing installation request for {command}"));
+            assert_eq!(selected_tool["repository"], repository, "{command}");
+            assert_eq!(selected_tool["selector"], "stable", "{command}");
             let variable = format!("selected_{}", command.replace('-', "_"));
             assert_eq!(
                 document["vars"][&variable].as_str(),

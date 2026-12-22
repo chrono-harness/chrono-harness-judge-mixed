@@ -513,7 +513,12 @@
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
-      "edges": [],
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-mixed-tests"
+        }
+      ],
       "verification": {
         "role": "data",
         "roots": []
