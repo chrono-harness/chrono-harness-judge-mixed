@@ -15,7 +15,9 @@ mise trust
 mise run harness-setup
 ```
 
-[Template answers](.chrono-harness/template-answers.yml) select the tools. The [mise recipe](.config/mise/conf.d/chrono-harness.toml) fixes versions and platform checksums. The selection includes  `cache`, `ci`, `diagnostics`, `distribution`, `harness`, `host-bootstrap`, `host-release`, `inputs`, `instructions`, `judge-ci`, `judge-cost`, `judge-filemap`, `judge-mixed`, `judge-projects`, `registration`, `judge-routes`, `judge-workflow`, `pr`, `test-git`, `worktree`, `verus`.
+[Template answers](.chrono-harness/template-answers.yml) select the tools. Ordinary setup resolves each selected Chrono command's latest public stable release and records its version and platform checksums in `.chrono-harness/state/tool-selection/versions.toml`. The [mise recipe](.config/mise/conf.d/chrono-harness.toml) supplies fallback pins. CI updates its [fixed Actions](.chrono-harness/ci/fixed-components/action.yml) separately. Keep Rust and Verus paired.
+
+The selection includes `cache`, `ci`, `diagnostics`, `distribution`, `harness`, `host-bootstrap`, `host-release`, `inputs`, `instructions`, `judge-ci`, `judge-cost`, `judge-filemap`, `judge-mixed`, `judge-projects`, `registration`, `judge-routes`, `judge-workflow`, `pr`, `test-git`, `worktree`, `verus`.
 
 Run `mise exec -- ./check.sh` from the root for the [product](crates/judge-mixed) and [native tests](crates/judge-mixed-tests). The Git change set selects classification proofs, independent boundary expectations and native behavior tests. GitHub verifies the original unit results for one fixed candidate.
 

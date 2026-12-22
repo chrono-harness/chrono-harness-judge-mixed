@@ -14,9 +14,11 @@ mise trust
 mise run harness-setup
 ```
 
-At the start of a task run `mise run harness-setup` to install selected tools and refresh the root guide. After success reread [AGENTS.md](../AGENTS.md), the alias for CLAUDE.md. If installation fails, check platform support, the download diagnostic and the pinned checksum. A failed rule download preserves the existing instructions. Restore connectivity and repeat setup.
+At the start of a task run `mise run harness-setup` to install selected tools and refresh the root guide. After success reread [AGENTS.md](../AGENTS.md), the alias for CLAUDE.md. If installation fails, check platform support, the download diagnostic and the expected checksum. A failed rule download preserves the existing instructions. Restore connectivity and repeat setup.
 
-The default `pinned` policy uses the [mise recipe](../.config/mise/conf.d/chrono-harness.toml). In [template answers](template-answers.yml), `tool_versions` selects stable, preview or an exact tag per tool. To temporarily install each selected organization tool's latest preview, run `CHRONO_TOOL_CHANNEL=preview mise run harness-setup`. Substitute `stable` or an exact `v` tag as needed. Run ordinary setup to restore repository choices. [CI installation](ci/install.sh) uses registered check tools. Branches, tags and detached HEAD follow the same rules.
+Ordinary setup resolves the latest public stable release of each selected Chrono command on every run. The [installation request](installer/request.json) follows the [template answers](template-answers.yml). Use `tool_versions` for per-tool exceptions when rendering the request. For a temporary override run `CHRONO_TOOL_CHANNEL=preview mise run harness-setup`, substituting `stable` or an exact `v` tag as needed. Run ordinary setup again to restore repository choices.
+
+mise reads versions and platform checksums from `.chrono-harness/state/tool-selection/versions.toml` and falls back to the [fixed recipe](../.config/mise/conf.d/chrono-harness.toml) for commands without a selection. [CI installation](ci/install.sh) uses [fixed Actions](ci/fixed-components/action.yml) updated through dependency PRs and the recipe for other tools, including Mixed. The native tests exercise the candidate binary via `CHRONO_TEST_MIXED`.
 
 <a id="本仓验证"></a>
 ## Verify a change
