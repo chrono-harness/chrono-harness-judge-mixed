@@ -1,7 +1,7 @@
 <a id="chrono-harnesschrono-harness-judge-mixed-工作说明"></a>
 # chrono-harness/chrono-harness-judge-mixed project guide
 
-[简体中文](CLAUDE.zh-CN.md) · [Chinese rules at this revision](https://github.com/chrono-harness/chrono-harness-instructions/blob/8dcd13aca90e4ec070799c7b94e22cfcf90b0835/rules.json) · [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)
+[简体中文](CLAUDE.zh-CN.md) · [Chinese rules at this revision](https://github.com/chrono-harness/chrono-harness-instructions/blob/10b40e850e5d03cd2de01e202207dc07edcaee6a/rules.json) · [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)
 
 Mixed identifies changes that affect both policy and product.
 
