@@ -1,5 +1,7 @@
 //! Independent expectations for additions, removals, surface changes and mixed reports.
 #![allow(unexpected_cfgs)]
+#[cfg(verus_keep_ghost)]
+mod mixed;
 #[path = "../../judge-mixed/src/verified_classification.rs"]
 mod policy;
 #[cfg(not(verus_keep_ghost))]

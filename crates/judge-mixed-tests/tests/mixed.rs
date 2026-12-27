@@ -1,12 +1,30 @@
+#![allow(unexpected_cfgs)]
+#[cfg(not(verus_keep_ghost))]
 use chrono_judge_mixed::{Delta, Documents, Endpoint, produce};
+#[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
+#[cfg(not(verus_keep_ghost))]
+use vstd::prelude::verus;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
+verus! {
+/// Independent expectation for an admitted reply on the CLI streams.
+fn receipt_expected(size:u64, pipe:u64) -> (yes:bool)
+    ensures yes == !(size <= pipe && size <= 67_108_863),
+{
+    size > pipe || size >= 64 * 1024 * 1024
+}
+}
+
+#[cfg(not(verus_keep_ghost))]
 type Values = Documents;
 const CONFIG: &str = "config.json";
 const FM: &str = "files.json";
 const PROJECTS: &str = "projects.json";
 const WORKFLOW: &str = "workflow.json";
 
+#[cfg(not(verus_keep_ghost))]
 fn fixture() -> Values {
     let files: Vec<Value> = [
         ("src.bin", "product"),
@@ -37,6 +55,7 @@ fn fixture() -> Values {
     ])
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn endpoint(docs: &Values) -> Endpoint {
     let surfaces: serde_json::Map<String, Value> = docs[FM]["files"]
         .as_array()
@@ -54,12 +73,14 @@ fn endpoint(docs: &Values) -> Endpoint {
     .unwrap()
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn add_scripts(docs: &mut Values) {
     docs.get_mut(PROJECTS).unwrap()["scripts"] = json!([
         {"id":"script","path":"run.sh","actions":{"execute":{"argv":["run.sh"]}}},
         {"id":"test","path":"test.sh","actions":{"execute":{"argv":["test.sh"]}}}
     ]);
 }
+#[cfg(not(verus_keep_ghost))]
 fn report(a: &Values, b: &Values, paths: &[&str]) -> Result<Value, String> {
     let old = endpoint(a);
     let new = endpoint(b);
@@ -74,6 +95,7 @@ fn report(a: &Values, b: &Values, paths: &[&str]) -> Result<Value, String> {
     Ok(classified)
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn fixture_costs(paths: &[&str]) -> Value {
     let entries: serde_json::Map<String, Value> = paths
         .iter()
@@ -81,6 +103,7 @@ fn fixture_costs(paths: &[&str]) -> Value {
         .collect();
     json!({"schema":"chrono-costs/v1","declared_before":entries,"declared_after":entries})
 }
+#[cfg(not(verus_keep_ghost))]
 fn delta(path: &str) -> Value {
     json!({"kind":"M","path":path,"old_blob":"a".repeat(40),"new_blob":"b".repeat(40),
            "old_mode":"100644","new_mode":"100644"})
@@ -736,7 +759,7 @@ mod bulk {
         let reply = success(run(op, exchange.input(request), &vars));
         assert_eq!(
             reply.starts_with(RECEIPT_PREFIX),
-            expected.len() as u64 > rx || expected.len() >= 1 << 26
+            receipt_expected(expected.len() as u64, rx)
         );
         let bytes = exchange.finish(reply).unwrap();
         assert_eq!(bytes.len(), expected.len());
