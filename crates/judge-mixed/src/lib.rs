@@ -55,7 +55,7 @@ mod classification;
 #[cfg(not(verus_keep_ghost))]
 pub use classification::Endpoint;
 #[cfg(not(verus_keep_ghost))]
-pub use classification::{document_paths, query as classify_query};
+pub use classification::{Input, document_paths, query as classify_query};
 
 #[cfg(not(verus_keep_ghost))]
 type Classification<'a> =

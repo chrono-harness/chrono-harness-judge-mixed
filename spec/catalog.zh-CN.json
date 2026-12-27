@@ -3,6 +3,19 @@
   "repository": "chrono-harness/chrono-harness-judge-mixed",
   "requirements": [
     {
+      "id": "judge-mixed/data-transport",
+      "title": "数据命令的可核验传输",
+      "behavior": "调用方为 document-paths-v1、classify-v1、plan-classification-v1 和 report-v1 协商批量传输后，接收完整请求，按原有语义发布一次响应。",
+      "acceptance": [
+        "正文达到 64 MiB 或超过更低的管道预算时使用可核验私有文件。请求与响应分别选通道。超出协商上限或 256 MiB 时拒绝。",
+        "未协商时保留原 64 MiB stdin 上限。文件不符或发布失败时退出 2。"
+      ],
+      "requires": [],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/204"
+      ]
+    },
+    {
       "id": "judge-mixed/membership-and-source",
       "title": "普通成员登记与源码一起变更",
       "behavior": "新增源码及对应 FILEMAP 成员行属于正常入册，按显式影响选测。",

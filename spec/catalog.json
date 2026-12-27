@@ -3,6 +3,19 @@
   "repository": "chrono-harness/chrono-harness-judge-mixed",
   "requirements": [
     {
+      "id": "judge-mixed/data-transport",
+      "title": "Verified transport for data commands",
+      "behavior": "When a caller negotiates bulk transfer for document-paths-v1, classify-v1, plan-classification-v1 and report-v1, admit one complete request and publish one response with the original semantics.",
+      "acceptance": [
+        "Use a verified private file at 64 MiB or above, or above a smaller pipe budget. Select request and response separately. Reject transfers beyond the negotiated limit or 256 MiB.",
+        "Keep the original 64 MiB stdin limit without negotiation. Reject file mismatch and failed publication with exit 2."
+      ],
+      "requires": [],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/204"
+      ]
+    },
+    {
       "id": "judge-mixed/membership-and-source",
       "title": "Register ordinary members alongside their source",
       "behavior": "Treat new source and its FILEMAP membership row as ordinary registration. Select tests from explicit impact.",
