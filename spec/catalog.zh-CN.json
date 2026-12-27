@@ -78,5 +78,18 @@
       "requires": []
     }
   ],
-  "deliveries": []
+  "deliveries": [
+    {
+      "requirement": "judge-mixed/data-transport",
+      "tag": "v0.1.15",
+      "change": "fixed",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/210",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/204#issuecomment-8118696558",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/pull/205",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/actions/runs/52097894885"
+      ]
+    }
+  ]
 }
