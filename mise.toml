@@ -1,6 +1,6 @@
 [tools."http:chrono-judge-mixed"]
-version = "0.1.14"
+version = "0.1.15"
 bin = "chrono-judge-mixed"
 [tools."http:chrono-judge-mixed".platforms]
-linux-x64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-mixed/releases/download/v0.1.14/chrono-judge-mixed-linux-x86_64", checksum = "sha256:a0852a677ad5edd46c64ac7331a731aed88a8d38820c68822f0c8c8e9dc0b034" }
-macos-arm64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-mixed/releases/download/v0.1.14/chrono-judge-mixed-macos-aarch64", checksum = "sha256:86616642792f1fcd25130eb4f9870854b6183b91c021d10b49084137a16dace8" }
+linux-x64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-mixed/releases/download/v0.1.15/chrono-judge-mixed-linux-x86_64", checksum = "sha256:fe7b5dddf4dbab5d835efefe92fd1c5cfadb2c548559ed4426d0045a57bf02fd" }
+macos-arm64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-mixed/releases/download/v0.1.15/chrono-judge-mixed-macos-aarch64", checksum = "sha256:5aa669fc947c7df898ab09a11d037938c0dc29ee7d500832e9f9e6bf97712d5d" }
