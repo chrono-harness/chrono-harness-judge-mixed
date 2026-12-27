@@ -18,6 +18,12 @@ Both standalone commands read one JSON object from stdin (up to 64 MiB) and only
 2. Read those documents at the fixed revisions. Send `base`, `candidate`, `delta`, `before` and `after` to `chrono-judge-mixed classify-v1`. Each endpoint includes the workflow path in `workflow`, the path map in `surfaces` and configured `semantic_fields`. The last two document maps supply JSON by path for the declared fields.
 3. FILEMAP uses the returned rule paths, product paths and specific changes. This command shares the judge's classification logic.
 
+## Transfer large queries
+
+A caller can use the pinned [chrono-bulk library](https://github.com/chrono-harness/chrono-harness-runner/tree/6987f8bd72036b7e46fa0acec9380b03c667067d/crates/bulk) with `document-paths-v1`, `classify-v1`, `plan-classification-v1` and `report-v1`. Create one `Exchange` for the operation and exact input bytes, set `CHRONO_BULK_V1` with `configure` for that child alone and send `input` to stdin. After success, verify stdout with `finish`. On failure keep the original error and drop the exchange. Never replay a failed transfer.
+
+Requests and responses choose independently. Below 64 MiB and within the pipe budget the original bytes stay inline. Otherwise the sender writes a private file and sends an 80-byte receipt. Both sides enforce the negotiated limit of at most 256 MiB and check the file identity, length and digest. An invalid transfer exits 2. Without an offer, stdin retains its 64 MiB inclusive limit. The preparation command passes its offer through to Registration at exec. Registration starts a separate exchange for the plan.
+
 ## Trace host evidence
 
 With `--protocol chrono-judge/v1`, install `chrono-harness judge-pipeline` and `chrono-judge-registration classification-inputs-v1`. The runner checks the sealed request and process limits. Mixed validates FILEMAP and cost prerequisites and selects paths by semantic declaration. Registration interprets both registries, reads documents at the selected commits and includes bound Git observations in its response.

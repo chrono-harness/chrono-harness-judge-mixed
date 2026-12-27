@@ -24,6 +24,12 @@
 
 需要从 Git 读取语义文档时，先向 `chrono-judge-mixed document-paths-v1` 提交 `base`、`candidate` 两组 semantic_fields 和 `delta`。返回的两个同名路径数组分别列出该端点存在且分类需要的文件。两个数据命令的 stdin 上限均为 64 MiB。
 
+## 传输大查询
+
+`document-paths-v1`、`classify-v1`、`plan-classification-v1` 和 `report-v1` 可使用固定版本的 [chrono-bulk 库](https://github.com/chrono-harness/chrono-harness-runner/tree/6987f8bd72036b7e46fa0acec9380b03c667067d/crates/bulk)。调用方用操作名和原始请求字节创建一次 `Exchange`，通过 `configure` 只给当前子进程设置 `CHRONO_BULK_V1`，将 `input` 写入 stdin。成功后用 `finish` 核验 stdout。失败时保留原错误，释放本次交换，不重放。
+
+请求和响应分别选择通道。正文小于 64 MiB 且未超管道预算时直接收发。否则发送端写入私有文件，管道只传 80 字节回执。协商上限最多为 256 MiB，收件时校验文件身份、长度和摘要。传输无效时退出 2。未协商时 stdin 仍可读取最多 64 MiB。准备命令通过 exec 将协商信息原样交给 Registration，后者为计划查询新建一次交换。
+
 ## 核对宿主证据
 
 前置报告不匹配时，对照两端提交及变更路径，在相同提交对上重建影响和成本报告。即使出现混合告警，也要处理 `E_INTEGRATION_REQUIRED` 等独立错误。

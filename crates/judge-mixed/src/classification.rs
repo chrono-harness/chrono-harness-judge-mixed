@@ -238,26 +238,48 @@ struct DocumentSelection {
     delta: Vec<Delta>,
 }
 
+/// Only a checked stream or a verified transfer can create an admitted input.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 8799d1fd58375b8d2c09d7c9055ea4ec84753a0a86cdf45161ec7ec77c99717c Read bytes and deserialize the caller's JSON type with serde_json. decode_input admits the length and preserves read failures.
-pub(crate) fn read<T: serde::de::DeserializeOwned>(input: impl Read) -> Result<T, String> {
-    crate::verified_classification::decode_input(
-        || {
-            let mut bytes = Vec::new();
-            input
-                .take(crate::verified_classification::INPUT_LIMIT as u64 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| e.to_string())?;
-            Ok(bytes)
-        },
-        |bytes| serde_json::from_slice(&bytes).map_err(|e| format!("E_SEMANTIC_INPUT: {e}")),
-        || "E_SEMANTIC_INPUT: input exceeds 64 MiB".to_owned(),
-    )
+pub struct Input(Result<Vec<u8>, String>);
+
+#[cfg(not(verus_keep_ghost))]
+impl<R: Read> From<R> for Input {
+    // verus-boundary 5ccc7128da19abd66bdb0413b910f10267d8c2f4f7e6044f6f2a683325eb11e9 Give decode_input the original stream with one extra byte to detect truncation.
+    fn from(input: R) -> Self {
+        Self(crate::verified_classification::decode_input(
+            || {
+                let mut bytes = Vec::new();
+                input
+                    .take(crate::verified_classification::INPUT_LIMIT as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                Ok(bytes)
+            },
+            Ok,
+            || "E_SEMANTIC_INPUT: input exceeds 64 MiB".to_owned(),
+        ))
+    }
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 049479e45d90521592be40a4da804ddc6b7282c017ef24e91bf4bd21e59798c4 Deserialize DocumentSelection and serialize the required_paths result with serde_json.
-pub fn document_paths(input: impl Read) -> Result<Value, String> {
+impl Input {
+    // verus-boundary 1f6a3f9f794ba9868448c2b8bc4a45d6022ff640267db1d52aef716eed12841a Let the operation-bound receiver validate the original length, identity and digest before decoding.
+    pub fn negotiated(rx: &chrono_bulk::Receiver, input: impl Read) -> Self {
+        Self(rx.read(input))
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary f9b317f133fbc6bade8435d6130e6cce72916f56ae6d728657fdca4a569c5965 Pass only admitted bytes to serde_json and preserve the original read error.
+pub(crate) fn read<T: serde::de::DeserializeOwned>(input: impl Into<Input>) -> Result<T, String> {
+    crate::on_success(input.into().0, |bytes| {
+        serde_json::from_slice(&bytes).map_err(|e| format!("E_SEMANTIC_INPUT: {e}"))
+    })
+}
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary b14ad71320b160e2c6f680ef3ededfe298b1b2199e24388d1edf64856fbe46af Deserialize DocumentSelection and serialize the required_paths result with serde_json.
+pub fn document_paths(input: impl Into<Input>) -> Result<Value, String> {
     let request: DocumentSelection = read(input)?;
     let paths = required_paths(&request.base, &request.candidate, &request.delta);
     serde_json::to_value(paths).map_err(|e| e.to_string())
@@ -265,8 +287,8 @@ pub fn document_paths(input: impl Read) -> Result<Value, String> {
 
 /// Evaluate caller-provided endpoint data without inspecting the filesystem.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 2071ee60a8cbd9f594ecf6e783dca26779ef9e8383ee3f23bf591e92b226eff9 Decode caller JSON and encode classification rows. validate_endpoints checks both inputs before classification.
-pub fn query(input: impl Read) -> Result<Value, String> {
+// verus-boundary 65a7681825c39abb29980ad67c3896c8622d41dc7ebaa3addb6fe166f7379dc8 Decode caller JSON and encode classification rows. validate_endpoints checks both inputs before classification.
+pub fn query(input: impl Into<Input>) -> Result<Value, String> {
     let q: Query = read(input)?;
     validate_endpoints(
         &q.base.surfaces,

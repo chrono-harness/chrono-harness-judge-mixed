@@ -691,3 +691,178 @@ fn public_classification_and_report_preserve_each_physical_value_and_reference()
         expected_report
     );
 }
+
+#[cfg(not(verus_keep_ghost))]
+mod bulk {
+    use super::*;
+    use chrono_bulk::{ENV, Exchange, FRAME, MAX_BYTES, RECEIPT_PREFIX};
+    use std::{
+        collections::BTreeMap,
+        io::Write,
+        process::{Command, Output, Stdio},
+    };
+
+    fn run(op: &str, input: &[u8], vars: &BTreeMap<String, String>) -> Output {
+        let mut child = Command::new(std::env::var_os("CHRONO_TEST_MIXED").unwrap())
+            .env_remove(ENV)
+            .envs(vars)
+            .arg(op)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let sent = child.stdin.take().unwrap().write_all(input);
+        let out = child.wait_with_output().unwrap();
+        sent.unwrap();
+        out
+    }
+
+    fn success(out: Output) -> Vec<u8> {
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stderr.is_empty());
+        out.stdout
+    }
+
+    fn exchanged(op: &str, request: &[u8], tx: u64, rx: u64, expected: &[u8]) {
+        let exchange = Exchange::new(op, request, tx, rx, MAX_BYTES, MAX_BYTES).unwrap();
+        let mut vars = BTreeMap::new();
+        exchange.configure(&mut vars);
+        let reply = success(run(op, exchange.input(request), &vars));
+        assert_eq!(
+            reply.starts_with(RECEIPT_PREFIX),
+            expected.len() as u64 > rx || expected.len() >= 1 << 26
+        );
+        let bytes = exchange.finish(reply).unwrap();
+        assert_eq!(bytes.len(), expected.len());
+        assert!(bytes == expected);
+    }
+
+    fn request() -> Vec<u8> {
+        let endpoint = json!({
+            "workflow": "workflow.json",
+            "surfaces": {"a.rs": "product", "settings.json": "membership"},
+            "semantic_fields": [
+                {"path":"settings.json", "pointers":["/rule"], "on":"add-modify-delete"}
+            ]
+        });
+        serde_json::to_vec(&json!({"base":endpoint, "candidate":endpoint,"delta":[delta("settings.json"),delta("a.rs")],
+            "before":{"settings.json":{"rule":"old"}},"after":{"settings.json":{"rule":"new"}}})).unwrap()
+    }
+
+    #[test]
+    fn every_data_command_preserves_the_standalone_reply_across_channels() {
+        let query: Value = serde_json::from_slice(&request()).unwrap();
+        let fields = &query["base"]["semantic_fields"];
+        let documents = json!({"base":fields,"candidate":fields,"delta":query["delta"]});
+        let binding = json!({"tree":"a"});
+        let mut costs = fixture_costs(&["settings.json", "a.rs"]);
+        costs["binding"] = binding.clone();
+        let impact = json!({"schema":"chrono-filemap-impact/v6","delta":query["delta"]});
+        let plan = json!({"base":query["base"],"candidate":query["candidate"], "delta":query["delta"],
+            "impact":impact, "prior_impacts":[impact],"prior_costs":[costs],"binding":binding});
+        let mut report = query.clone();
+        report["warning_code"] = json!("W_MIXED");
+        report["context"] = json!({"costs":costs,"binding":binding});
+        for (op, input) in [
+            ("classify-v1", query),
+            ("document-paths-v1", documents),
+            ("plan-classification-v1", plan),
+            ("report-v1", report),
+        ] {
+            let bytes = serde_json::to_vec(&input).unwrap();
+            let expected = success(run(op, &bytes, &BTreeMap::new()));
+            for (tx, rx) in [
+                (FRAME, FRAME),
+                (MAX_BYTES, FRAME),
+                (FRAME, MAX_BYTES),
+                (MAX_BYTES, MAX_BYTES),
+            ] {
+                exchanged(op, &bytes, tx, rx, &expected);
+            }
+        }
+    }
+
+    #[test]
+    fn file_and_stream_boundary_deliver_one_complete_request() {
+        let op = "classify-v1";
+        let mut original = request();
+        let expected = success(run(op, &original, &BTreeMap::new()));
+        for size in [67_108_863, 67_108_864, 67_108_865] {
+            original.resize(size, b' ');
+            let begin = std::time::Instant::now();
+            exchanged(op, &original, MAX_BYTES, MAX_BYTES, &expected);
+            eprintln!("{op} {size} bytes in {:?}", begin.elapsed());
+        }
+        let rejected = run(op, &original, &BTreeMap::new());
+        assert_eq!(rejected.status.code(), Some(2));
+        assert!(rejected.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("exceeds 64 MiB"));
+    }
+
+    #[test]
+    fn large_semantic_change_is_preserved_in_the_returned_file() {
+        let original = String::from_utf8(request()).unwrap();
+        let output = String::from_utf8(success(run(
+            "classify-v1",
+            original.as_bytes(),
+            &BTreeMap::new(),
+        )))
+        .unwrap();
+        let value = "x".repeat(1 << 26);
+        let input = original.replace("\"new\"", &format!("\"{value}\""));
+        let expected = output.replace("\"new\"", &format!("\"{value}\""));
+        drop(value);
+        assert!(input.len() > 1 << 26 && expected.len() > 1 << 26);
+        exchanged(
+            "classify-v1",
+            input.as_bytes(),
+            MAX_BYTES,
+            MAX_BYTES,
+            expected.as_bytes(),
+        );
+    }
+
+    #[test]
+    fn invalid_request_or_unpublishable_response_never_returns_success() {
+        let op = "classify-v1";
+        let bytes = request();
+        let expected = success(run(op, &bytes, &BTreeMap::new()));
+        for error in ["missing", "digest", "wrong operation", "collision", "limit"] {
+            let limit = if error == "limit" { 1 } else { MAX_BYTES };
+            let operation = if error == "wrong operation" {
+                "report-v1"
+            } else {
+                op
+            };
+            let exchange =
+                Exchange::new(operation, &bytes, FRAME, FRAME, MAX_BYTES, limit).unwrap();
+            let mut vars = BTreeMap::new();
+            exchange.configure(&mut vars);
+            let offer: Value = serde_json::from_str(&vars[ENV]).unwrap();
+            let dir = std::path::Path::new(offer["directory"].as_str().unwrap());
+            match error {
+                "missing" => std::fs::remove_file(dir.join("request")).unwrap(),
+                "digest" => std::fs::write(dir.join("request"), vec![b' '; bytes.len()]).unwrap(),
+                "collision" => std::fs::write(dir.join("response"), b"existing").unwrap(),
+                _ => (),
+            }
+            let out = run(op, exchange.input(&bytes), &vars);
+            assert_eq!(out.status.code(), Some(2), "{error}");
+            assert!(out.stdout.is_empty(), "{error}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("bulk"),
+                "{error}"
+            );
+            if error == "collision" {
+                assert_eq!(std::fs::read(dir.join("response")).unwrap(), b"existing");
+            }
+        }
+        exchanged(op, &bytes, FRAME, FRAME, &expected);
+    }
+}
