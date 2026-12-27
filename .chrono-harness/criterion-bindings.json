@@ -1,4 +1,15 @@
 [
+  {"requirement":"judge-mixed/data-transport","criterion":"1b2273c24f3032344bfd47081e9e2cae842f5c1f","kind":"source","path":"crates/judge-mixed/src/main.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1b2273c24f3032344bfd47081e9e2cae842f5c1f","kind":"source","path":"crates/judge-mixed/src/classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1b2273c24f3032344bfd47081e9e2cae842f5c1f","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1b2273c24f3032344bfd47081e9e2cae842f5c1f","kind":"document","path":"README.md","owner":"host"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1b2273c24f3032344bfd47081e9e2cae842f5c1f","kind":"rule","rule":"evidence.failure","repository":"chrono-harness/chrono-harness-instructions","sha256":"92565581a21f091134767ab09a37deeb56336d84f8b98244bed177b0729ec13c"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1aeed23f4105f2836f50c890885606ed6a074b92","kind":"source","path":"crates/judge-mixed/src/main.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1aeed23f4105f2836f50c890885606ed6a074b92","kind":"source","path":"crates/judge-mixed/src/classification.rs","owner":"judge-mixed"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1aeed23f4105f2836f50c890885606ed6a074b92","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1aeed23f4105f2836f50c890885606ed6a074b92","kind":"document","path":"README.md","owner":"host"},
+  {"requirement":"judge-mixed/data-transport","criterion":"1aeed23f4105f2836f50c890885606ed6a074b92","kind":"rule","rule":"evidence.failure","repository":"chrono-harness/chrono-harness-instructions","sha256":"92565581a21f091134767ab09a37deeb56336d84f8b98244bed177b0729ec13c"},
+
   {"requirement":"judge-mixed/membership-and-source","criterion":"3fa195455c3e53fb4b1ac67f5ab5ff0b54be6583","kind":"source","path":"crates/judge-mixed/src/classification.rs","owner":"judge-mixed"},
   {"requirement":"judge-mixed/membership-and-source","criterion":"3fa195455c3e53fb4b1ac67f5ab5ff0b54be6583","kind":"source","path":"crates/judge-mixed/src/semantic.rs","owner":"judge-mixed"},
   {"requirement":"judge-mixed/membership-and-source","criterion":"3fa195455c3e53fb4b1ac67f5ab5ff0b54be6583","kind":"test","path":"crates/judge-mixed-tests/tests/mixed.rs","owner":"judge-mixed-tests"},
